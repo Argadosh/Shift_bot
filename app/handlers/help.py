@@ -46,7 +46,7 @@ async def cmd_help(msg: Message, groups_repo: GroupsRepository) -> None:
             "",
         ]
 
-    if my_groups:
+    elif my_groups:
         lines += [
             "📖 <b>Справка</b>\n",
             "<b>Тимлид:</b>",
@@ -57,19 +57,20 @@ async def cmd_help(msg: Message, groups_repo: GroupsRepository) -> None:
             "",
         ]
 
-    lines += [
-        "📖 <b>Справка</b>\n",
-        "<b>Сотрудник:</b>",
-        "/enter &lt;аккаунт&gt; + фото — открыть смену",
-        "/exit &lt;аккаунт&gt; + фото — закрыть смену",
-        "/dolet @username + фото — перевести долёт",
-        "/day — итог за сегодня",
-        "/month — итог за месяц (с первого числа)",
-        "/period — итог за период (с 1 по 15 или с 16 по конец месяца)",
-        "/custom &lt;начало&gt; &lt;конец&gt; — итог за выбранный промежуток",
-        "/export — выгрузить отчет",
-        "",
-    ]
+    else:
+        lines += [
+            "📖 <b>Справка</b>\n",
+            "<b>Сотрудник:</b>",
+            "/enter &lt;аккаунт&gt; + фото — открыть смену",
+            "/exit &lt;аккаунт&gt; + фото — закрыть смену",
+            "/dolet @username + фото — перевести долёт",
+            "/day — итог за сегодня",
+            "/month — итог за месяц (с первого числа)",
+            "/period — итог за период (с 1 по 15 или с 16 по конец месяца)",
+            "/custom &lt;начало&gt; &lt;конец&gt; — итог за выбранный промежуток",
+            "/export — выгрузить отчет",
+            "",
+        ]
 
     await msg.answer("\n".join(lines))
 
