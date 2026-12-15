@@ -119,4 +119,5 @@ def extract_stats(image_path: Path | str) -> dict | None:
         "total_gross": total_gross,
         "subscriptions_net": subscriptions_net,
         "warnings": warnings,
+        "raw": [str(x) for x in numbers],
     }

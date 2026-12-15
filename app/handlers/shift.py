@@ -67,6 +67,12 @@ async def on_shift_photo(
         stats = await ocr_extract(tmp_path)
 
         if stats is None or stats.get("warnings"):
+            if stats and stats.get("raw"):
+                raw = stats["raw"]
+                lines = ["🔍 <b>Что нашёл OCR:</b>"]
+                for i, val in enumerate(raw):
+                    lines.append(f"{i+1}. {val}")
+                await msg.reply("\n".join(lines))
             # OCR не справился ИЛИ есть предупреждения → FSM
             await state.update_data(
                 account_id=account.id,
