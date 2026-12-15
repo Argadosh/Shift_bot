@@ -58,6 +58,7 @@ def _row_to_shift(row) -> Shift:
         end_screenshot_id=row["end_screenshot_id"],
 
         status=ShiftStatus(row["status"]),
+        percent_used=row["percent_used"],
         is_manual=bool(row["is_manual"]),
         edited_by=row["edited_by"],
         edited_at=_str_to_dt(row["edited_at"]),
@@ -96,8 +97,8 @@ class SQLiteRepository:
                     start_at, start_screenshot_id,
                     end_net, end_subs_net, end_refs_net, end_streams_net,
                     end_at, end_screenshot_id,
-                    status, is_manual, edited_by, edited_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    status, percent_used, is_manual, edited_by, edited_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     shift.group_id, shift.account_id, shift.employee_id,
                     _dec_to_str(shift.start_net),
@@ -113,6 +114,7 @@ class SQLiteRepository:
                     _dt_to_str(shift.end_at),
                     shift.end_screenshot_id,
                     shift.status.value,
+                    shift.percent_used,
                     1 if shift.is_manual else 0,
                     shift.edited_by,
                     _dt_to_str(shift.edited_at),
@@ -144,9 +146,9 @@ class SQLiteRepository:
         with connect() as conn:
             conn.execute(
                 """UPDATE shifts SET
-                        end_net = ?, end_subs_net = ?, end_refs_net = ?, end_streams_net = ?,
-                        end_at = ?, end_screenshot_id = ?,
-                        status = ?, is_manual = ?, edited_by = ?, edited_at = ?
+                    end_net = ?, end_subs_net = ?, end_refs_net = ?, end_streams_net = ?,
+                    end_at = ?, end_screenshot_id = ?,
+                    status = ?, percent_used = ?, is_manual = ?, edited_by = ?, edited_at = ?
                     WHERE id = ?""",
                 (
                     _dec_to_str(shift.end_net),
@@ -156,6 +158,7 @@ class SQLiteRepository:
                     _dt_to_str(shift.end_at),
                     shift.end_screenshot_id,
                     shift.status.value,
+                    shift.percent_used,
                     1 if shift.is_manual else 0,
                     shift.edited_by,
                     _dt_to_str(shift.edited_at),

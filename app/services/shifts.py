@@ -21,6 +21,7 @@ def open_shift(
     start_subs_net: Decimal,
     start_refs_net: Decimal,
     start_streams_net: Decimal,
+    percent: int,
     screenshot_id: str | None = None,
     now: datetime | None = None,
 ) -> tuple[Shift, Shift | None]:
@@ -50,6 +51,7 @@ def open_shift(
         start_streams_net=start_streams_net,
         start_at=now,
         start_screenshot_id=screenshot_id,
+        percent_used=percent, 
     )
     repo.add_shift(shift)
     return shift, old

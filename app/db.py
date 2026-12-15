@@ -1,9 +1,14 @@
+"""
+Подключение к SQLite и создание схемы.
+
+ВНИМАНИЕ: init_db() удаляет старые таблицы и создаёт заново.
+Для разработки — норм. Для продакшена — нужны миграции (Alembic).
+"""
 from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
 
-# Путь к файлу БД. Рядом с проектом.
 DB_PATH = Path(__file__).parent.parent / "shift_bot.db"
 
 
@@ -14,13 +19,32 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+def _drop_old_tables() -> None:
+    with connect() as conn:
+        conn.executescript("""
+        DROP TABLE IF EXISTS dolets;
+        DROP TABLE IF EXISTS shifts;
+        DROP TABLE IF EXISTS accounts;
+        DROP TABLE IF EXISTS users;
+        DROP TABLE IF EXISTS group_admins;
+        DROP TABLE IF EXISTS superadmins;
+        DROP TABLE IF EXISTS groups;
+        """)
+        try:
+            conn.execute("DELETE FROM sqlite_sequence")
+        except sqlite3.OperationalError:
+            pass
+
+
 def init_db() -> None:
+    _drop_old_tables()
+
     with connect() as conn:
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS groups (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,
             chat_id       INTEGER NOT NULL UNIQUE,
-            name          TEXT,
+            name          TEXT    UNIQUE,            -- уникальное имя группы
             percent       INTEGER NOT NULL DEFAULT 20,
             is_verified   INTEGER NOT NULL DEFAULT 0,
             verified_at   TEXT,
@@ -84,6 +108,7 @@ def init_db() -> None:
             end_screenshot_id  TEXT,
 
             status             TEXT NOT NULL DEFAULT 'open',
+            percent_used       INTEGER,              -- процент на момент открытия
             is_manual          INTEGER NOT NULL DEFAULT 0,
             edited_by          INTEGER,
             edited_at          TEXT

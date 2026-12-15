@@ -104,6 +104,7 @@ async def on_shift_photo(
                     start_subs_net=stats["subscriptions_net"],
                     start_refs_net=stats.get("referrals_net", Decimal("0")),
                     start_streams_net=stats.get("streams_net", Decimal("0")),
+                    percent=group.percent,
                     screenshot_id=msg.photo[-1].file_id,
                 )
             except ShiftError as e:
@@ -139,7 +140,12 @@ async def on_shift_photo(
                 await msg.reply(f"❌ {e}")
                 return
 
-            report = render_shift_report(shift, account, group.percent)
+            report = render_shift_report(
+                shift,
+                account.name if account else "?",
+                groups_repo,
+                group.percent,
+            )
             await msg.reply(report)
 
         if stats.get("warnings"):
@@ -198,6 +204,7 @@ async def manual_start_data(
             start_subs_net=subs,
             start_refs_net=refs,
             start_streams_net=streams,
+            percent=group.percent, 
         )
     except ShiftError as e:
         await msg.reply(f"❌ {e}")
@@ -249,5 +256,10 @@ async def manual_end_data(
         await msg.reply(f"❌ {e}")
         return
 
-    report = render_shift_report(shift, account, group.percent)
+    report = render_shift_report(
+        shift,
+        account.name if account else "?",
+        groups_repo,
+        group.percent,
+    )
     await msg.reply(report)

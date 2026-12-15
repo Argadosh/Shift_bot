@@ -97,6 +97,7 @@ class Shift:
     end_at: datetime | None = None
 
     status: ShiftStatus = ShiftStatus.OPEN
+    percent_used: int | None = None
 
     start_screenshot_id: str | None = None
     end_screenshot_id: str | None = None

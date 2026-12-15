@@ -33,12 +33,12 @@ async def main() -> None:
     )
     dp = Dispatcher()
 
+    dp.include_router(help_handler.router)
     dp.include_router(shift.router)
     dp.include_router(dolet.router)
     dp.include_router(export.router)
     dp.include_router(admin.router)
     dp.include_router(period.router)
-    dp.include_router(help_handler.router)
     dp.include_router(group_verify.router)
     dp.include_router(superadmin.router)
 

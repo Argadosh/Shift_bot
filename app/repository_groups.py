@@ -91,6 +91,38 @@ class GroupsRepository:
             ).fetchone()
         return _row_to_group(row) if row else None
 
+    def get_by_name(self, name: str) -> Group | None:
+        """
+        Найти группу по имени (регистр не важен).
+        SQLite LOWER() не работает с кириллицей, поэтому сравниваем в Python.
+        """
+        with connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM groups WHERE name IS NOT NULL"
+            ).fetchall()
+        target = name.lower()
+        for row in rows:
+            if row["name"].lower() == target:
+                return _row_to_group(row)
+        return None
+
+    def rename_group(self, group_id: int, new_name: str) -> None:
+        """Переименовать группу. Уникальность проверит SQLite."""
+        with connect() as conn:
+            conn.execute(
+                "UPDATE groups SET name = ? WHERE id = ?",
+                (new_name, group_id),
+            )
+
+    def delete_group(self, group_id: int) -> None:
+        """Удалить группу (и всё связанное — FK с ON DELETE нет, поэтому вручную)."""
+        with connect() as conn:
+            conn.execute("DELETE FROM dolets WHERE group_id = ?", (group_id,))
+            conn.execute("DELETE FROM shifts WHERE group_id = ?", (group_id,))
+            conn.execute("DELETE FROM accounts WHERE group_id = ?", (group_id,))
+            conn.execute("DELETE FROM group_admins WHERE group_id = ?", (group_id,))
+            conn.execute("DELETE FROM groups WHERE id = ?", (group_id,))
+
     def create_pending(self, chat_id: int) -> Group:
         now = datetime.utcnow()
         with connect() as conn:

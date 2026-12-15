@@ -4,6 +4,8 @@ from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message
 
+from aiogram.fsm.context import FSMContext
+
 from app.repository_groups import GroupsRepository
 
 router = Router(name="help")
@@ -64,3 +66,12 @@ async def cmd_help(msg: Message, groups_repo: GroupsRepository) -> None:
     ]
 
     await msg.answer("\n".join(lines))
+
+@router.message(Command("cancel"))
+async def cmd_cancel(msg: Message, state: FSMContext) -> None:
+    current = await state.get_state()
+    if current is None:
+        await msg.answer("Вы не в каком-либо режиме.")
+        return
+    await state.clear()
+    await msg.answer("✅ Режим отменён.")

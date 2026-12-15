@@ -1,25 +1,21 @@
 """
 Хендлеры для супер-админов.
 
-Что здесь:
-    - approve:{group_id}   — верификация группы
-    - reject:{group_id}    — отклонение группы (только если pending)
-    - /admin               — главное меню
-    - /set_percent         — установить процент для группы
-    - /add_teamlid          — назначить тимлида (через forward или username)
+Все команды — по названию группы (не по chat_id).
+Апрув группы — FSM: имя → процент.
 """
 from __future__ import annotations
 
-from aiogram import Bot, Router, F
+from aiogram import Bot, F, Router
+from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandObject
-from aiogram.types import CallbackQuery, Message
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.repository_groups import GroupsRepository
 from app.repository import ShiftError
 
-from aiogram.enums import ChatType
 router = Router(name="superadmin")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
 
@@ -28,11 +24,25 @@ def _is_superadmin(groups_repo: GroupsRepository, user_id: int) -> bool:
     return groups_repo.is_superadmin(user_id)
 
 
-# ---------------------------------------------------------------- approve
+# ---------------------------------------------------------------- FSM
+
+class ApproveGroup(StatesGroup):
+    waiting_name = State()
+    waiting_percent = State()
+
+
+class AssignRole(StatesGroup):
+    waiting_username = State()
+    waiting_group_name = State()
+
+
+# ---------------------------------------------------------------- approve / reject
 
 @router.callback_query(F.data.startswith("approve:"))
 async def cb_approve(
-    cb: CallbackQuery, bot: Bot, groups_repo: GroupsRepository
+    cb: CallbackQuery,
+    groups_repo: GroupsRepository,
+    state: FSMContext,
 ) -> None:
     if not _is_superadmin(groups_repo, cb.from_user.id):
         await cb.answer("Нет прав.", show_alert=True)
@@ -45,50 +55,76 @@ async def cb_approve(
         await cb.answer("Группа не найдена.", show_alert=True)
         return
 
-    # ЗАЩИТА: если уже верифицирована — второй админ опоздал
     if group.is_verified:
-        await cb.answer(
-            "✅ Уже верифицирована другим администратором.",
-            show_alert=True,
-        )
-        # На всякий случай убираем кнопки
+        await cb.answer("Уже верифицирована другим администратором.", show_alert=True)
         try:
             await cb.message.edit_reply_markup(reply_markup=None)
         except Exception:
             pass
         return
 
-    # Верифицируем
-    default_name = f"Группа {group.chat_id}"
-    groups_repo.approve(group_id, default_name,
-                        admin_tg_id=cb.from_user.id, percent=20)
+    await state.update_data(group_id=group_id, chat_id=group.chat_id)
+    await state.set_state(ApproveGroup.waiting_name)
+    await cb.message.edit_text(
+        f"Группа <code>{group.chat_id}</code>.\n"
+        f"Введите <b>название</b> для этой группы:"
+    )
+    await cb.answer()
 
-    # Уведомляем группу
+
+@router.message(ApproveGroup.waiting_name, F.text)
+async def approve_name(msg: Message, state: FSMContext, groups_repo: GroupsRepository) -> None:
+    name = msg.text.strip()
+
+    existing = groups_repo.get_by_name(name)
+    if existing:
+        await msg.answer(f"❌ Группа с именем «{name}» уже существует. Введите другое.")
+        return
+
+    await state.update_data(name=name)
+    await state.set_state(ApproveGroup.waiting_percent)
+    await msg.answer(
+        f"Имя «{name}» принято. Введите <b>процент</b> (0–100):"
+    )
+
+
+@router.message(ApproveGroup.waiting_percent, F.text)
+async def approve_percent(
+    msg: Message, bot: Bot, state: FSMContext, groups_repo: GroupsRepository
+) -> None:
+    try:
+        percent = int(msg.text.strip())
+    except ValueError:
+        await msg.answer("Процент должен быть числом 0–100.")
+        return
+
+    if not (0 <= percent <= 100):
+        await msg.answer("Процент должен быть от 0 до 100.")
+        return
+
+    data = await state.get_data()
+    await state.clear()
+
+    group_id = data["group_id"]
+    chat_id = data["chat_id"]
+    name = data["name"]
+
+    groups_repo.approve(group_id, name, admin_tg_id=msg.from_user.id, percent=percent)
+
+    await msg.answer(
+        f"✅ Группа «{name}» верифицирована, процент {percent}%."
+    )
     try:
         await bot.send_message(
-            group.chat_id,
-            f"✅ Группа верифицирована. Бот активирован."
+            chat_id,
+            f"✅ Группа верифицирована как «{name}». Бот активирован."
         )
     except Exception:
         pass
 
-    # Редактируем сообщение — убираем кнопки
-    try:
-        await cb.message.edit_text(
-            f"✅ Группа <code>{group.chat_id}</code> верифицирована как "
-            f"«{default_name}», процент 20%.\n"
-            f"Подтвердил: @{cb.from_user.username or cb.from_user.id}"
-        )
-    except Exception:
-        await cb.answer("Группа верифицирована.", show_alert=True)
-
-
-# ---------------------------------------------------------------- reject
 
 @router.callback_query(F.data.startswith("reject:"))
-async def cb_reject(
-    cb: CallbackQuery, groups_repo: GroupsRepository
-) -> None:
+async def cb_reject(cb: CallbackQuery, groups_repo: GroupsRepository) -> None:
     if not _is_superadmin(groups_repo, cb.from_user.id):
         await cb.answer("Нет прав.", show_alert=True)
         return
@@ -100,30 +136,212 @@ async def cb_reject(
         await cb.answer("Группа не найдена.", show_alert=True)
         return
 
-    # ЗАЩИТА: если уже верифицирована — отклонять нельзя
     if group.is_verified:
-        await cb.answer(
-            "❌ Нельзя отклонить: группа уже верифицирована другим администратором.",
-            show_alert=True,
-        )
+        await cb.answer("Нельзя отклонить: группа уже верифицирована.", show_alert=True)
         try:
             await cb.message.edit_reply_markup(reply_markup=None)
         except Exception:
             pass
         return
 
-    # Безопасно удаляем (пока pending — данных нет)
-    from app.db import connect
-    with connect() as conn:
-        conn.execute("DELETE FROM groups WHERE id = ?", (group_id,))
-
+    groups_repo.delete_group(group_id)
     try:
-        await cb.message.edit_text(
-            f"❌ Заявка от <code>{group.chat_id}</code> отклонена.\n"
-            f"Отклонил: @{cb.from_user.username or cb.from_user.id}"
-        )
+        await cb.message.edit_text(f"❌ Заявка от <code>{group.chat_id}</code> отклонена.")
     except Exception:
         await cb.answer("Заявка отклонена.", show_alert=True)
+
+
+# ---------------------------------------------------------------- /rename_group
+
+@router.message(Command("rename_group"))
+async def cmd_rename_group(
+    msg: Message, command: CommandObject, groups_repo: GroupsRepository
+) -> None:
+    if not _is_superadmin(groups_repo, msg.from_user.id):
+        return
+
+    if not command.args:
+        await msg.answer("Использование: /rename_group &lt;старое_имя&gt; &lt;новое_имя&gt;")
+        return
+
+    parts = command.args.split(maxsplit=1)
+    if len(parts) != 2:
+        await msg.answer("Нужно два аргумента: старое имя и новое имя.")
+        return
+
+    old_name, new_name = parts[0].strip(), parts[1].strip()
+    group = groups_repo.get_by_name(old_name)
+    if group is None:
+        await msg.answer(f"Группа «{old_name}» не найдена.")
+        return
+
+    existing = groups_repo.get_by_name(new_name)
+    if existing and existing.id != group.id:
+        await msg.answer(f"Группа с именем «{new_name}» уже существует.")
+        return
+
+    groups_repo.rename_group(group.id, new_name)
+    await msg.answer(f"✅ Группа «{old_name}» переименована в «{new_name}».")
+
+
+# ---------------------------------------------------------------- /set_percent
+
+@router.message(Command("set_percent"))
+async def cmd_set_percent(
+    msg: Message, command: CommandObject, groups_repo: GroupsRepository
+) -> None:
+    if not _is_superadmin(groups_repo, msg.from_user.id):
+        return
+
+    if not command.args:
+        await msg.answer("Использование: /set_percent &lt;название_группы&gt; &lt;процент&gt;")
+        return
+
+    parts = command.args.split(maxsplit=1)
+    if len(parts) != 2:
+        await msg.answer("Нужно два аргумента: название группы и процент.")
+        return
+
+    group_name, percent_str = parts[0].strip(), parts[1].strip()
+
+    try:
+        percent = int(percent_str)
+    except ValueError:
+        await msg.answer("Процент должен быть числом.")
+        return
+
+    if not (0 <= percent <= 100):
+        await msg.answer("Процент должен быть от 0 до 100.")
+        return
+
+    group = groups_repo.get_by_name(group_name)
+    if group is None:
+        await msg.answer(f"Группа «{group_name}» не найдена.")
+        return
+
+    groups_repo.set_percent(group.id, percent)
+    await msg.answer(f"✅ Процент для «{group.name}» теперь {percent}%.")
+
+
+# ---------------------------------------------------------------- /add_teamlead
+
+@router.message(Command("add_teamlead"))
+async def cmd_add_teamlead(
+    msg: Message, command: CommandObject, groups_repo: GroupsRepository
+) -> None:
+    if not _is_superadmin(groups_repo, msg.from_user.id):
+        return
+
+    if not command.args:
+        await msg.answer("Использование: /add_teamlead &lt;название_группы&gt; &lt;@username&gt;")
+        return
+
+    parts = command.args.split(maxsplit=1)
+    if len(parts) != 2:
+        await msg.answer("Нужно два аргумента: название группы и @username.")
+        return
+
+    group_name, username = parts[0].strip(), parts[1].strip().lstrip("@")
+
+    group = groups_repo.get_by_name(group_name)
+    if group is None:
+        await msg.answer(f"Группа «{group_name}» не найдена.")
+        return
+
+    user = groups_repo.get_user_by_username(username)
+    if user is None:
+        await msg.answer(
+            f"❌ Пользователь @{username} не найден.\n"
+            f"Попросите его написать боту любое сообщение."
+        )
+        return
+
+    groups_repo.add_group_admin(group.id, user_id=user.user_id, added_by=msg.from_user.id)
+    await msg.answer(f"✅ @{username} назначен тимлидом группы «{group.name}».")
+
+
+# ---------------------------------------------------------------- /remove_teamlead
+
+@router.message(Command("remove_teamlead"))
+async def cmd_remove_teamlead(
+    msg: Message, command: CommandObject, groups_repo: GroupsRepository
+) -> None:
+    if not _is_superadmin(groups_repo, msg.from_user.id):
+        return
+
+    if not command.args:
+        await msg.answer("Использование: /remove_teamlead &lt;название_группы&gt; &lt;@username&gt;")
+        return
+
+    parts = command.args.split(maxsplit=1)
+    if len(parts) != 2:
+        await msg.answer("Нужно два аргумента: название группы и @username.")
+        return
+
+    group_name, username = parts[0].strip(), parts[1].strip().lstrip("@")
+
+    group = groups_repo.get_by_name(group_name)
+    if group is None:
+        await msg.answer(f"Группа «{group_name}» не найдена.")
+        return
+
+    user = groups_repo.get_user_by_username(username)
+    if user is None:
+        await msg.answer(f"Пользователь @{username} не найден.")
+        return
+
+    if groups_repo.remove_group_admin(group.id, user.user_id):
+        await msg.answer(f"✅ @{username} больше не тимлид группы «{group.name}».")
+    else:
+        await msg.answer(f"@{username} не был тимлидом в этой группе.")
+
+
+# ---------------------------------------------------------------- /add_superadmin
+
+@router.message(Command("add_superadmin"))
+async def cmd_add_superadmin(
+    msg: Message, command: CommandObject, groups_repo: GroupsRepository
+) -> None:
+    if not _is_superadmin(groups_repo, msg.from_user.id):
+        return
+
+    if not command.args:
+        await msg.answer("Использование: /add_superadmin &lt;@username&gt;")
+        return
+
+    username = command.args.strip().lstrip("@")
+    user = groups_repo.get_user_by_username(username)
+    if user is None:
+        await msg.answer(f"❌ Пользователь @{username} не найден.")
+        return
+
+    groups_repo.add_superadmin(user.user_id, added_by=msg.from_user.id)
+    await msg.answer(f"✅ @{username} назначен супер-админом.")
+
+
+# ---------------------------------------------------------------- /remove_superadmin
+
+@router.message(Command("remove_superadmin"))
+async def cmd_remove_superadmin(
+    msg: Message, command: CommandObject, groups_repo: GroupsRepository
+) -> None:
+    if not _is_superadmin(groups_repo, msg.from_user.id):
+        return
+
+    if not command.args:
+        await msg.answer("Использование: /remove_superadmin &lt;@username&gt;")
+        return
+
+    username = command.args.strip().lstrip("@")
+    user = groups_repo.get_user_by_username(username)
+    if user is None:
+        await msg.answer(f"Пользователь @{username} не найден.")
+        return
+
+    if groups_repo.remove_superadmin(user.user_id):
+        await msg.answer(f"✅ @{username} больше не супер-админ.")
+    else:
+        await msg.answer(f"@{username} не был супер-админом.")
 
 
 # ---------------------------------------------------------------- /admin
@@ -134,17 +352,17 @@ async def cmd_admin(msg: Message, groups_repo: GroupsRepository) -> None:
         await msg.answer("Нет прав.")
         return
 
-    text = (
+    await msg.answer(
         "🛠 <b>Панель супер-админа</b>\n\n"
-        "Доступные команды:\n"
-        "/groups — список всех групп\n"
-        "/set_percent &lt;chat_id&gt; &lt;percent&gt; — задать процент\n"
-        "/add_superadmin  + @username — назначить супер-админа\n"
-        "/remove_superadmin &lt;user_id&gt; — снять супер-админа\n"
-        "/add_teamlid + @username — назначить тимлида\n"
-        "/export — выгрузить CSV по группе\n"
+        "/groups — список групп\n"
+        "/rename_group &lt;старое&gt; &lt;новое&gt;\n"
+        "/set_percent &lt;группа&gt; &lt;процент&gt;\n"
+        "/add_teamlead &lt;группа&gt; &lt;@username&gt;\n"
+        "/remove_teamlead &lt;группа&gt; &lt;@username&gt;\n"
+        "/add_superadmin &lt;@username&gt;\n"
+        "/remove_superadmin &lt;@username&gt;\n"
+        "/export — выгрузить CSV"
     )
-    await msg.answer(text)
 
 
 # ---------------------------------------------------------------- /groups
@@ -167,176 +385,3 @@ async def cmd_groups(msg: Message, groups_repo: GroupsRepository) -> None:
             f"({g.percent}%)"
         )
     await msg.answer("\n".join(lines))
-
-
-# ---------------------------------------------------------------- /set_percent
-
-@router.message(Command("set_percent"))
-async def cmd_set_percent(
-    msg: Message, command: CommandObject, groups_repo: GroupsRepository
-) -> None:
-    if not _is_superadmin(groups_repo, msg.from_user.id):
-        return
-
-    if not command.args:
-        await msg.answer("Использование: /set_percent &lt;chat_id&gt; &lt;percent&gt;")
-        return
-
-    parts = command.args.split()
-    if len(parts) != 2:
-        await msg.answer("Нужно два аргумента: chat_id и процент.")
-        return
-
-    try:
-        chat_id = int(parts[0])
-        percent = int(parts[1])
-    except ValueError:
-        await msg.answer("chat_id и процент должны быть числами.")
-        return
-
-    if not (0 <= percent <= 100):
-        await msg.answer("Процент должен быть от 0 до 100.")
-        return
-
-    group = groups_repo.get_by_chat_id(chat_id)
-    if group is None:
-        await msg.answer(f"Группа с chat_id {chat_id} не найдена.")
-        return
-
-    groups_repo.set_percent(group.id, percent)
-    await msg.answer(f"✅ Процент для «{group.name}» теперь {percent}%.")
-
-
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
-
-class AssignRole(StatesGroup):
-    waiting_username = State()
-    waiting_group_chat_id = State()
-
-# ---------------------------------------------------------------- назначение супер-админа
-
-@router.message(Command("add_superadmin"))
-async def cmd_add_superadmin(
-    msg: Message, groups_repo: GroupsRepository, state: FSMContext
-) -> None:
-    if not _is_superadmin(groups_repo, msg.from_user.id):
-        return
-    await msg.answer(
-        "Введите <b>@username</b> пользователя, которого хотите назначить супер-админом.\n"
-        "Например: <code>@ivan</code>"
-    )
-    await state.set_state(AssignRole.waiting_username)
-    await state.update_data(role="superadmin")
-
-
-@router.message(AssignRole.waiting_username, F.text)
-async def assign_username(
-    msg: Message, groups_repo: GroupsRepository, state: FSMContext
-) -> None:
-    if not _is_superadmin(groups_repo, msg.from_user.id):
-        await state.clear()
-        return
-
-    username = msg.text.strip().lstrip("@")
-    user = groups_repo.get_user_by_username(username)
-    if user is None:
-        await msg.answer(
-            f"❌ Пользователь @{username} не найден.\n"
-            f"Попросите его написать боту любое сообщение и попробуйте снова."
-        )
-        return
-
-    data = await state.get_data()
-    role = data.get("role")
-
-    if role == "superadmin":
-        groups_repo.add_superadmin(user.user_id, added_by=msg.from_user.id)
-        await state.clear()
-        await msg.answer(f"✅ @{username} назначен супер-админом.")
-        return
-
-    if role == "teamlead":
-        # Запоминаем user_id и просим chat_id группы
-        await state.update_data(teamlid_user_id=user.user_id, teamlid_username=username)
-        await state.set_state(AssignRole.waiting_group_chat_id)
-        await msg.answer(
-            f"Пользователь @{username} найден. Теперь напишите <b>chat_id</b> группы.\n"
-            f"Например: <code>-1001234567890</code>\n\n"
-            f"Список групп: /groups"
-        )
-        return
-
-
-# ---------------------------------------------------------------- снятие супер-админа
-
-@router.message(Command("remove_superadmin"))
-async def cmd_remove_superadmin(
-    msg: Message, command: CommandObject, groups_repo: GroupsRepository
-) -> None:
-    if not _is_superadmin(groups_repo, msg.from_user.id):
-        return
-
-    if not command.args:
-        await msg.answer("Использование: /remove_superadmin &lt;user_id&gt;")
-        return
-
-    try:
-        user_id = int(command.args.strip())
-    except ValueError:
-        await msg.answer("user_id должен быть числом.")
-        return
-
-    if groups_repo.remove_superadmin(user_id):
-        await msg.answer(f"✅ Пользователь {user_id} больше не супер-админ.")
-    else:
-        await msg.answer(f"Пользователь {user_id} не найден среди супер-админов.")
-
-# ---------------------------------------------------------------- назначение тимлида
-
-class AssignTeamlead(StatesGroup):
-    waiting_forward = State()
-    waiting_group = State()
-
-
-@router.message(Command("add_timlid"))
-async def cmd_add_timlid(
-    msg: Message, groups_repo: GroupsRepository, state: FSMContext
-) -> None:
-    if not _is_superadmin(groups_repo, msg.from_user.id):
-        return
-    await msg.answer(
-        "Введите <b>@username</b> пользователя, которого хотите назначить тимлидом.\n"
-        "Например: <code>@ivan</code>"
-    )
-    await state.set_state(AssignRole.waiting_username)
-    await state.update_data(role="teamlead")
-
-
-@router.message(AssignRole.waiting_group_chat_id, F.text)
-async def assign_teamlead_group(
-    msg: Message, groups_repo: GroupsRepository, state: FSMContext
-) -> None:
-    if not _is_superadmin(groups_repo, msg.from_user.id):
-        await state.clear()
-        return
-
-    try:
-        chat_id = int(msg.text.strip())
-    except ValueError:
-        await msg.reply("chat_id должен быть числом. Попробуйте ещё раз.")
-        return
-
-    group = groups_repo.get_by_chat_id(chat_id)
-    if group is None:
-        await msg.reply("Группа не найдена. Проверьте chat_id.")
-        return
-
-    data = await state.get_data()
-    await state.clear()
-
-    user_id = data["timlid_user_id"]
-    username = data.get("timlid_username", user_id)
-
-    groups_repo.add_group_admin(group.id, user_id=user_id, added_by=msg.from_user.id)
-    await msg.reply(f"✅ @{username} назначен тимлидом группы «{group.name}».")
