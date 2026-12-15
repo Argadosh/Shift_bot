@@ -66,8 +66,8 @@ async def on_shift_photo(
         await bot.download(msg.photo[-1], destination=tmp_path)
         stats = await ocr_extract(tmp_path)
 
-        if stats is None:
-            # OCR не справился → FSM
+        if stats is None or stats.get("warnings"):
+            # OCR не справился ИЛИ есть предупреждения → FSM
             await state.update_data(
                 account_id=account.id,
                 kind=kind,
@@ -77,7 +77,7 @@ async def on_shift_photo(
             if kind == "enter":
                 await state.set_state(ManualEntry.waiting_start_data)
                 await msg.reply(
-                    "❌ Не удалось распознать скрин.\n"
+                    "❌ Не удалось распознать скрин (или сумма не сошлась).\n"
                     "Введите данные вручную в формате:\n"
                     "<code>НЕТТО подписки рефералы стримы</code>\n"
                     "Например: <code>204.80 2.80 0 0</code>"
@@ -85,7 +85,7 @@ async def on_shift_photo(
             else:
                 await state.set_state(ManualEntry.waiting_end_data)
                 await msg.reply(
-                    "❌ Не удалось распознать скрин.\n"
+                    "❌ Не удалось распознать скрин (или сумма не сошлась).\n"
                     "Введите данные вручную в формате:\n"
                     "<code>НЕТТО подписки рефералы стримы</code>\n"
                     "Например: <code>343.80 3.80 0 0</code>"
@@ -147,10 +147,6 @@ async def on_shift_photo(
                 group.percent,
             )
             await msg.reply(report)
-
-        if stats.get("warnings"):
-            for w in stats["warnings"]:
-                await msg.reply(f"⚠️ {w}")
 
     finally:
         tmp_path.unlink(missing_ok=True)

@@ -76,6 +76,10 @@ async def cb_approve(
 async def approve_name(msg: Message, state: FSMContext, groups_repo: GroupsRepository) -> None:
     name = msg.text.strip()
 
+    if " " in name:
+        await msg.answer("❌ Имя группы не должно содержать пробелы. Используйте, например: Команда1 или Команда_1")
+        return
+
     existing = groups_repo.get_by_name(name)
     if existing:
         await msg.answer(f"❌ Группа с именем «{name}» уже существует. Введите другое.")
@@ -173,6 +177,10 @@ async def cmd_rename_group(
     group = groups_repo.get_by_name(old_name)
     if group is None:
         await msg.answer(f"Группа «{old_name}» не найдена.")
+        return
+
+    if " " in new_name:
+        await msg.answer("❌ Имя группы не должно содержать пробелы. Используйте, например: Команда1 или Команда_1")
         return
 
     existing = groups_repo.get_by_name(new_name)
