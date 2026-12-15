@@ -51,6 +51,7 @@ async def on_shift_photo(
     groups_repo: GroupsRepository,
     group: Group,
 ) -> None:
+    print(f"DEBUG: caption={msg.caption!r}, photo={bool(msg.photo)}")
     m = CMD_RE.match(msg.caption)
     kind = m["kind"].lower()
     account_name = m["account"].strip().lower()
