@@ -21,14 +21,14 @@ def _parse_numbers(image_path: Path) -> list[Decimal] | None:
     y_start = int(height * 0.5)
     cropped_img = img[y_start:height, x_start:width]
 
-    cropped_img = cv2.resize(
-        cropped_img, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC
-    )
-    gaussian = cv2.GaussianBlur(cropped_img, (0, 0), 3.0)
-    sharpened = cv2.addWeighted(cropped_img, 1.5, gaussian, -0.5, 0)
+    # cropped_img = cv2.resize(
+    #     cropped_img, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC
+    # )
+    # gaussian = cv2.GaussianBlur(cropped_img, (0, 0), 3.0)
+    # sharpened = cv2.addWeighted(cropped_img, 1.5, gaussian, -0.5, 0)
 
     # --- Распознавание ---
-    results = _reader.readtext(sharpened, detail=1)
+    results = _reader.readtext(cropped_img, detail=1)
 
     # --- Обработка результатов ---
     extracted: list[str] = []
