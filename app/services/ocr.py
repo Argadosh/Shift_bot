@@ -35,7 +35,11 @@ def _parse_numbers(image_path: Path) -> list[Decimal] | None:
     for (bbox, text, prob) in results:
         clean_text = text.strip()
 
-        clean_text = clean_text.replace('Gross ', '').replace('NET ', '')
+        parts = clean_text.split(maxsplit=1)
+
+        if len(parts) == 2:
+            clean_text = parts[1]
+        
         clean_text = clean_text.replace('o', '0').replace('O', '0')
 
         clean_text = re.sub(r'[^0-9$Ss]', '', clean_text)
