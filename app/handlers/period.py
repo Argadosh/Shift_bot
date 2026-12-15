@@ -83,7 +83,7 @@ async def _render_period(
     total_salary = Decimal("0")
 
     for day_key in sorted(by_day.keys(),
-                          key=lambda k: datetime.strptime(k, "%d.%m.%Y")):
+                        key=lambda k: datetime.strptime(k, "%d.%m.%Y")):
         lines.append(f"<b>{day_key}</b>")
         for s in by_day[day_key]:
             account = groups_repo.get_account_by_id(s.account_id)

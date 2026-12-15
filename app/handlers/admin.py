@@ -23,8 +23,19 @@ from app.repository_sqlite import SQLiteRepository
 from app.repository_groups import GroupsRepository
 from app.services.shifts import calc_own, calc_salary
 
+from aiogram.enums import ChatType
 router = Router(name="admin")
+router.message.filter(F.chat.type == ChatType.PRIVATE)
 
+
+@router.message(F.text == "/cancel")
+async def cmd_cancel(msg: Message, state: FSMContext) -> None:
+    current = await state.get_state()
+    if current is None:
+        await msg.answer("Вы не в каком-либо режиме.")
+        return
+    await state.clear()
+    await msg.answer("✅ Режим отменён.")
 
 # ---------------------------------------------------------------- /pending
 

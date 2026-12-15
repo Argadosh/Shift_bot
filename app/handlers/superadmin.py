@@ -6,7 +6,7 @@
     - reject:{group_id}    — отклонение группы (только если pending)
     - /admin               — главное меню
     - /set_percent         — установить процент для группы
-    - /add_timlid          — назначить тимлида (через forward или username)
+    - /add_teamlid          — назначить тимлида (через forward или username)
 """
 from __future__ import annotations
 
@@ -19,7 +19,9 @@ from aiogram.fsm.state import State, StatesGroup
 from app.repository_groups import GroupsRepository
 from app.repository import ShiftError
 
+from aiogram.enums import ChatType
 router = Router(name="superadmin")
+router.message.filter(F.chat.type == ChatType.PRIVATE)
 
 
 def _is_superadmin(groups_repo: GroupsRepository, user_id: int) -> bool:
@@ -137,9 +139,9 @@ async def cmd_admin(msg: Message, groups_repo: GroupsRepository) -> None:
         "Доступные команды:\n"
         "/groups — список всех групп\n"
         "/set_percent &lt;chat_id&gt; &lt;percent&gt; — задать процент\n"
-        "/add_superadmin — назначить супер-админа (forward)\n"
+        "/add_superadmin  + @username — назначить супер-админа\n"
         "/remove_superadmin &lt;user_id&gt; — снять супер-админа\n"
-        "/add_timlid — назначить тимлида (forward)\n"
+        "/add_teamlid + @username — назначить тимлида\n"
         "/export — выгрузить CSV по группе\n"
     )
     await msg.answer(text)
@@ -205,35 +207,65 @@ async def cmd_set_percent(
     await msg.answer(f"✅ Процент для «{group.name}» теперь {percent}%.")
 
 
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+
+class AssignRole(StatesGroup):
+    waiting_username = State()
+    waiting_group_chat_id = State()
+
 # ---------------------------------------------------------------- назначение супер-админа
 
 @router.message(Command("add_superadmin"))
 async def cmd_add_superadmin(
-    msg: Message, groups_repo: GroupsRepository
+    msg: Message, groups_repo: GroupsRepository, state: FSMContext
 ) -> None:
     if not _is_superadmin(groups_repo, msg.from_user.id):
         return
-
     await msg.answer(
-        "Перешлите мне любое сообщение от пользователя, "
-        "которого хотите назначить супер-админом."
+        "Введите <b>@username</b> пользователя, которого хотите назначить супер-админом.\n"
+        "Например: <code>@ivan</code>"
     )
+    await state.set_state(AssignRole.waiting_username)
+    await state.update_data(role="superadmin")
 
 
-@router.message(F.forward_from)
-async def forward_superadmin(
-    msg: Message, groups_repo: GroupsRepository
+@router.message(AssignRole.waiting_username, F.text)
+async def assign_username(
+    msg: Message, groups_repo: GroupsRepository, state: FSMContext
 ) -> None:
-    # Проверка, что это ответ на команду /add_superadmin
-    # (упрощённо — любой forward от супер-админа)
     if not _is_superadmin(groups_repo, msg.from_user.id):
+        await state.clear()
         return
 
-    user = msg.forward_from
-    groups_repo.add_superadmin(user.id, added_by=msg.from_user.id)
-    await msg.answer(
-        f"✅ @{user.username or user.id} назначен супер-админом."
-    )
+    username = msg.text.strip().lstrip("@")
+    user = groups_repo.get_user_by_username(username)
+    if user is None:
+        await msg.answer(
+            f"❌ Пользователь @{username} не найден.\n"
+            f"Попросите его написать боту любое сообщение и попробуйте снова."
+        )
+        return
+
+    data = await state.get_data()
+    role = data.get("role")
+
+    if role == "superadmin":
+        groups_repo.add_superadmin(user.user_id, added_by=msg.from_user.id)
+        await state.clear()
+        await msg.answer(f"✅ @{username} назначен супер-админом.")
+        return
+
+    if role == "teamlead":
+        # Запоминаем user_id и просим chat_id группы
+        await state.update_data(teamlid_user_id=user.user_id, teamlid_username=username)
+        await state.set_state(AssignRole.waiting_group_chat_id)
+        await msg.answer(
+            f"Пользователь @{username} найден. Теперь напишите <b>chat_id</b> группы.\n"
+            f"Например: <code>-1001234567890</code>\n\n"
+            f"Список групп: /groups"
+        )
+        return
 
 
 # ---------------------------------------------------------------- снятие супер-админа
@@ -273,35 +305,22 @@ async def cmd_add_timlid(
 ) -> None:
     if not _is_superadmin(groups_repo, msg.from_user.id):
         return
-
     await msg.answer(
-        "Перешлите мне любое сообщение от пользователя, которого "
-        "хотите назначить тимлидом."
+        "Введите <b>@username</b> пользователя, которого хотите назначить тимлидом.\n"
+        "Например: <code>@ivan</code>"
     )
-    await state.set_state(AssignTeamlead.waiting_forward)
+    await state.set_state(AssignRole.waiting_username)
+    await state.update_data(role="teamlead")
 
 
-@router.message(AssignTeamlead.waiting_forward, F.forward_from)
-async def forward_teamlead_user(
-    msg: Message, state: FSMContext, groups_repo: GroupsRepository
+@router.message(AssignRole.waiting_group_chat_id, F.text)
+async def assign_teamlead_group(
+    msg: Message, groups_repo: GroupsRepository, state: FSMContext
 ) -> None:
-    # Сохраняем user_id и запрашиваем группу
-    await state.update_data(timlid_user_id=msg.forward_from.id)
-    await state.set_state(AssignTeamlead.waiting_group)
+    if not _is_superadmin(groups_repo, msg.from_user.id):
+        await state.clear()
+        return
 
-    # Спрашиваем chat_id группы
-    await msg.answer(
-        "Теперь напишите <b>chat_id</b> группы, где этот пользователь "
-        "должен быть тимлидом.\n\n"
-        "Например: <code>-1001234567890</code>\n\n"
-        "(Список групп: /groups)"
-    )
-
-
-@router.message(AssignTeamlead.waiting_group, F.text)
-async def set_teamlead_group(
-    msg: Message, state: FSMContext, groups_repo: GroupsRepository
-) -> None:
     try:
         chat_id = int(msg.text.strip())
     except ValueError:
@@ -317,9 +336,7 @@ async def set_teamlead_group(
     await state.clear()
 
     user_id = data["timlid_user_id"]
+    username = data.get("timlid_username", user_id)
+
     groups_repo.add_group_admin(group.id, user_id=user_id, added_by=msg.from_user.id)
-
-    user = groups_repo.get_user(user_id)
-    label = f"@{user.username}" if user and user.username else str(user_id)
-
-    await msg.reply(f"✅ {label} назначен тимлидом группы «{group.name}».")
+    await msg.reply(f"✅ @{username} назначен тимлидом группы «{group.name}».")

@@ -19,6 +19,7 @@ from app.middlewares.group_verify import GroupVerifyMiddleware
 from app.middlewares.user import UserMiddleware
 from app.repository_groups import GroupsRepository
 from app.repository_sqlite import SQLiteRepository
+from app.handlers import group_verify, superadmin, shift, dolet, export, admin, help as help_handler, period
 
 
 async def main() -> None:
@@ -31,8 +32,7 @@ async def main() -> None:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dp = Dispatcher()
-    
-    from app.handlers import group_verify, superadmin, shift, dolet, export, admin, help as help_handler, period
+
     dp.include_router(shift.router)
     dp.include_router(dolet.router)
     dp.include_router(export.router)
@@ -56,14 +56,6 @@ async def main() -> None:
     # Репозитории в data
     dp["groups_repo"] = groups_repo
     dp["repo"] = shift_repo
-
-    # Роутеры
-    from app.handlers import group_verify, superadmin, shift, dolet, export
-    dp.include_router(shift.router)
-    dp.include_router(dolet.router)
-    dp.include_router(export.router)
-    dp.include_router(group_verify.router)
-    dp.include_router(superadmin.router)
 
     logging.info("Бот запущен. Ctrl+C для остановки.")
     try:

@@ -14,39 +14,53 @@ async def cmd_help(msg: Message, groups_repo: GroupsRepository) -> None:
     is_sa = groups_repo.is_superadmin(user_id)
     my_groups = groups_repo.groups_for_admin(user_id)
 
-    lines = ["📖 <b>Справка</b>\n"]
-
     if msg.chat.type in ("group", "supergroup"):
-        lines += [
-            "<b>Для сотрудников:</b>",
-            "/enter &lt;аккаунт&gt; + фото — открыть смену",
-            "/exit &lt;аккаунт&gt; + фото — закрыть смену",
-            "/dolet @username + фото — перевести долёт",
-            "/day — итог за сегодня",
-            "/week — итог за неделю (с понедельника)",
-            "/month — итог за месяц (с первого числа)",
-            "/export — выгрузить отчет",
-            "",
-        ]
+        # В группе — только для сотрудников
+        await msg.answer(
+            "📖 <b>Команды:</b>\n"
+            "/enter &lt;аккаунт&gt; + фото — открыть смену\n"
+            "/exit &lt;аккаунт&gt; + фото — закрыть смену\n"
+            "/dolet @username + фото — перевести долёт\n"
+        )
+        return
 
-    if my_groups or is_sa:
-        lines += [
-            "<b>Для тимлидов:</b>",
-            "/pending — висящие долёты",
-            "/fix — исправить смену по ID",
-            "/export — выгрузить CSV по группе",
-            "",
-        ]
+    # В ЛС — по роли
+    lines = ["📖 <b>Справка</b>\n"]
 
     if is_sa:
         lines += [
-            "<b>Для супер-админов:</b>",
+            "<b>Супер-админ:</b>",
             "/admin — панель управления",
             "/groups — список групп",
-            "/set_percent &lt;chat_id&gt; &lt;percent&gt; — процент",
-            "/add_timlid — назначить тимлида",
-            "/add_superadmin — назначить супер-админа",
+            "/set_percent &lt;chat_id&gt; &lt;percent&gt;",
+            "/add_timlid — назначить тимлида (@username)",
+            "/add_superadmin — назначить супер-админа (@username)",
+            "/remove_superadmin &lt;user_id&gt;",
+            "/cancel — для выхода из режима работы",
+            "/export — выгрузить CSV",
             "",
         ]
+
+    if my_groups:
+        lines += [
+            "<b>Тимлид:</b>",
+            "/pending — висящие долёты",
+            "/fix — исправить смену по ID",
+            "/export — выгрузить CSV по группе",
+            "/cancel — выйти из режима",
+            "",
+        ]
+
+    lines += [
+        "<b>Сотрудник:</b>",
+        "/enter &lt;аккаунт&gt; + фото — открыть смену",
+        "/exit &lt;аккаунт&gt; + фото — закрыть смену",
+        "/dolet @username + фото — перевести долёт",
+        "/day — итог за сегодня",
+        "/week — итог за неделю (с понедельника)",
+        "/month — итог за месяц (с первого числа)",
+        "/export — выгрузить отчет",
+        "",
+    ]
 
     await msg.answer("\n".join(lines))
