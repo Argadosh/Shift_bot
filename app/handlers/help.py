@@ -27,24 +27,28 @@ async def cmd_help(msg: Message, groups_repo: GroupsRepository) -> None:
         return
 
     # В ЛС — по роли
-    lines = ["📖 <b>Справка</b>\n"]
+    lines = []
 
     if is_sa:
         lines += [
+            "📖 <b>Справка</b>\n",
             "<b>Супер-админ:</b>",
             "/admin — панель управления",
             "/groups — список групп",
-            "/set_percent &lt;chat_id&gt; &lt;percent&gt;",
-            "/add_timlid — назначить тимлида (@username)",
-            "/add_superadmin — назначить супер-админа (@username)",
-            "/remove_superadmin &lt;user_id&gt;",
-            "/cancel — для выхода из режима работы",
+            "/rename_group &lt;старое&gt; &lt;новое&gt;",
+            "/set_percent &lt;группа&gt; &lt;процент&gt;",
+            "/add_teamlead &lt;группа&gt; &lt;@username&gt;",
+            "/remove_teamlead &lt;группа&gt; &lt;@username&gt;",
+            "/add_superadmin &lt;@username&gt;",
+            "/remove_superadmin &lt;@username&gt;",
             "/export — выгрузить CSV",
+            "/cancel — выйти из режима",
             "",
         ]
 
     if my_groups:
         lines += [
+            "📖 <b>Справка</b>\n",
             "<b>Тимлид:</b>",
             "/pending — висящие долёты",
             "/fix — исправить смену по ID",
@@ -54,13 +58,15 @@ async def cmd_help(msg: Message, groups_repo: GroupsRepository) -> None:
         ]
 
     lines += [
+        "📖 <b>Справка</b>\n",
         "<b>Сотрудник:</b>",
         "/enter &lt;аккаунт&gt; + фото — открыть смену",
         "/exit &lt;аккаунт&gt; + фото — закрыть смену",
         "/dolet @username + фото — перевести долёт",
         "/day — итог за сегодня",
-        "/week — итог за неделю (с понедельника)",
         "/month — итог за месяц (с первого числа)",
+        "/period — итог за период (с 1 по 15 или с 16 по конец месяца)",
+        "/custom &lt;начало&gt; &lt;конец&gt; — итог за выбранный промежуток",
         "/export — выгрузить отчет",
         "",
     ]
