@@ -35,21 +35,35 @@ def _parse_numbers(image_path: Path) -> list[Decimal] | None:
     for (bbox, text, prob) in results:
         clean_text = text.strip()
 
-        parts = clean_text.split(maxsplit=1)
+        print(f"[OCR] Нашли: {text!r} (prob={prob:.2f})")
 
+        parts = clean_text.split(maxsplit=1)
         if len(parts) == 2:
             clean_text = parts[1]
-        
+            print(f"[OCR] После взятия второго: {clean_text!r}")
+        else:
+            print(f"[OCR] Без пробела, оставляем: {clean_text!r}")
+
         clean_text = clean_text.replace('o', '0').replace('O', '0')
+        print(f"[OCR] После замены o/O→0: {clean_text!r}")
 
         clean_text = re.sub(r'[^0-9$Ss]', '', clean_text)
+        print(f"[OCR] После re.sub: {clean_text!r}")
 
         if re.search(r'\d', clean_text):
             clean_text = clean_text[1:]
+            print(f"[OCR] После среза первого: {clean_text!r}")
+
             clean_text = clean_text[:-2] + '.' + clean_text[-2:]
+            print(f"[OCR] После вставки точки: {clean_text!r}")
 
             if len(clean_text) >= 3:
                 extracted.append(clean_text)
+                print(f"[OCR] ✅ Добавлено: {clean_text}")
+            else:
+                print(f"[OCR] ❌ Слишком короткое: {clean_text}")
+        else:
+            print(f"[OCR] ❌ Нет цифр: {clean_text!r}")
 
     if not extracted:
         return None

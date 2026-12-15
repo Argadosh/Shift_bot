@@ -18,27 +18,7 @@ def connect() -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
-
-def _drop_old_tables() -> None:
-    with connect() as conn:
-        conn.executescript("""
-        DROP TABLE IF EXISTS dolets;
-        DROP TABLE IF EXISTS shifts;
-        DROP TABLE IF EXISTS accounts;
-        DROP TABLE IF EXISTS users;
-        DROP TABLE IF EXISTS group_admins;
-        DROP TABLE IF EXISTS superadmins;
-        DROP TABLE IF EXISTS groups;
-        """)
-        try:
-            conn.execute("DELETE FROM sqlite_sequence")
-        except sqlite3.OperationalError:
-            pass
-
-
 def init_db() -> None:
-    _drop_old_tables()
-
     with connect() as conn:
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS groups (
