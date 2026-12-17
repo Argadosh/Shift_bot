@@ -66,7 +66,7 @@ async def on_shift_photo(
         await bot.download(msg.photo[-1], destination=tmp_path)
         stats = await ocr_extract(tmp_path)
 
-        if stats is None or stats.get("warnings"):
+        if stats is None:
             if stats and stats.get("raw"):
                 raw = stats["raw"]
                 lines = ["🔍 <b>Что нашёл OCR:</b>"]
@@ -162,8 +162,9 @@ async def on_shift_photo(
 
 async def _parse_manual_data(text: str) -> tuple[Decimal, Decimal, Decimal, Decimal] | None:
     parts = text.strip().split()
-    if len(parts) != 4:
+    if len(parts) != 6:
         return None
+    parts = parts[2:]
     try:
         return (
             Decimal(parts[0].replace(",", ".")),
