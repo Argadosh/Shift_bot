@@ -66,7 +66,7 @@ async def on_shift_photo(
         await bot.download(msg.photo[-1], destination=tmp_path)
         stats = await ocr_extract(tmp_path)
 
-        if stats is None:
+        if stats is None or stats.get("warnings"):
             if stats and stats.get("raw"):
                 raw = stats["raw"]
                 lines = ["🔍 <b>Что нашёл OCR:</b>"]
@@ -85,16 +85,16 @@ async def on_shift_photo(
                 await msg.reply(
                     "❌ Не удалось распознать скрин (или сумма не сошлась).\n"
                     "Введите данные вручную в формате:\n"
-                    "<code>НЕТТО подписки рефералы стримы</code>\n"
-                    "Например: <code>204.80 2.80 0 0</code>"
+                    "<code>Команда Аккаунт НЕТТО подписки рефералы стримы</code>\n"
+                    "Например: <code>/enter model 100.00 1.00 0.00 0.00</code>"
                 )
             else:
                 await state.set_state(ManualEntry.waiting_end_data)
                 await msg.reply(
                     "❌ Не удалось распознать скрин (или сумма не сошлась).\n"
                     "Введите данные вручную в формате:\n"
-                    "<code>НЕТТО подписки рефералы стримы</code>\n"
-                    "Например: <code>343.80 3.80 0 0</code>"
+                    "<code>Команда Аккаунт НЕТТО подписки рефералы стримы</code>\n"
+                    "Например: <code>/exit model 100.00 1.00 0.00 0.00</code>"
                 )
             return
 
