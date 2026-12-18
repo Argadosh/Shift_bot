@@ -12,7 +12,6 @@ def _grid(buttons: list[InlineKeyboardButton], cols: int = 2) -> list[list[Inlin
         rows.append(buttons[i:i + cols])
     return rows
 
-
 def main_menu(is_sa: bool, is_tl: bool) -> InlineKeyboardMarkup:
     if is_sa:
         buttons = [
@@ -90,3 +89,8 @@ def employee_reports_submenu() -> InlineKeyboardMarkup:
         InlineKeyboardButton(text="⬅ Назад", callback_data="menu:main"),
     ]
     return InlineKeyboardMarkup(inline_keyboard=_grid(buttons))
+
+def cancel_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="❌ Отмена", callback_data="menu:main"),
+    ]])

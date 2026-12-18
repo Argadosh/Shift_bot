@@ -3,7 +3,7 @@
 """
 from __future__ import annotations
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -81,3 +81,168 @@ async def cb_reports(cb: CallbackQuery, groups_repo: GroupsRepository) -> None:
 async def cb_employee_reports(cb: CallbackQuery) -> None:
     await cb.message.edit_text("Итоги за период:", reply_markup=employee_reports_submenu())
     await cb.answer()
+
+from aiogram.fsm.state import State, StatesGroup
+from decimal import Decimal
+
+from app.keyboards.menu import (
+    main_menu, groups_submenu, teamleads_submenu,
+    superadmins_submenu, reports_submenu, employee_reports_submenu,
+    cancel_kb,
+)
+
+class GroupFSM(StatesGroup):
+    rename = State()
+    percent = State()
+
+
+# ---------------------------------------------------------------- список групп
+
+@router.callback_query(F.data == "menu:groups_list")
+async def cb_groups_list(cb: CallbackQuery, groups_repo: GroupsRepository) -> None:
+    if not groups_repo.is_superadmin(cb.from_user.id):
+        await cb.answer("Нет прав.", show_alert=True)
+        return
+
+    groups = groups_repo.list_all()
+    if not groups:
+        await cb.message.edit_text("Групп нет.", reply_markup=groups_submenu())
+        await cb.answer()
+        return
+
+    lines = ["📋 <b>Список групп:</b>\n"]
+    for g in groups:
+        admins = groups_repo.list_group_admins(g.id)
+        if admins:
+            names = []
+            for a in admins:
+                u = groups_repo.get_user(a.user_id)
+                names.append(f"@{u.username}" if u and u.username else str(a.user_id))
+            tl = ", ".join(names)
+        else:
+            tl = "—"
+        lines.append(f"• <b>{g.name or g.chat_id}</b> — {tl} ({g.percent}%)")
+
+    await cb.message.edit_text("\n".join(lines), reply_markup=groups_submenu())
+    await cb.answer()
+
+
+# ---------------------------------------------------------------- поменять имя
+
+@router.callback_query(F.data == "menu:groups_rename")
+async def cb_groups_rename(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.message.edit_text(
+        "Введите: <code>старое_имя новое_имя</code>\n"
+        "Например: <code>Команда1 КомандаА</code>\n\n"
+        "Имя не должно содержать пробелов.",
+        reply_markup=None,
+    )
+    await state.set_state(GroupFSM.rename)
+    await cb.answer()
+
+
+@router.message(GroupFSM.rename, F.text)
+async def fsm_rename(
+    msg: Message, state: FSMContext, groups_repo: GroupsRepository,
+    bot: Bot,
+) -> None:
+    if not groups_repo.is_superadmin(msg.from_user.id):
+        await state.clear()
+        return
+
+    parts = msg.text.strip().split(maxsplit=1)
+    if len(parts) != 2:
+        await msg.answer(
+            "❌ Нужно два аргумента: старое имя и новое имя.\n"
+            "Пример: <code>Команда1 КомандаА</code>",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    old_name, new_name = parts[0].strip(), parts[1].strip()
+
+    if " " in new_name:
+        await msg.answer(
+            "❌ Имя не должно содержать пробелы. Пример: <code>КомандаА</code>",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    group = groups_repo.get_by_name(old_name)
+    if group is None:
+        await msg.answer(
+            f"❌ Группа «{old_name}» не найдена.",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    existing = groups_repo.get_by_name(new_name)
+    if existing and existing.id != group.id:
+        await msg.answer(
+            f"❌ Группа «{new_name}» уже существует.",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    groups_repo.rename_group(group.id, new_name)
+    await state.clear()
+    await msg.answer(
+        f"✅ Группа «{old_name}» переименована в «{new_name}».",
+        reply_markup=groups_submenu(),
+    )
+
+
+# ---------------------------------------------------------------- поменять процент
+
+@router.callback_query(F.data == "menu:groups_percent")
+async def cb_groups_percent(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.message.edit_text(
+        "Введите: <code>имя_группы процент</code>\n"
+        "Например: <code>Команда1 25</code>\n\n"
+        "Процент — целое число от 0 до 100.",
+        reply_markup=None,
+    )
+    await state.set_state(GroupFSM.percent)
+    await cb.answer()
+
+
+@router.message(GroupFSM.percent, F.text)
+async def fsm_percent(
+    msg: Message, state: FSMContext, groups_repo: GroupsRepository,
+) -> None:
+    if not groups_repo.is_superadmin(msg.from_user.id):
+        await state.clear()
+        return
+
+    parts = msg.text.strip().split(maxsplit=1)
+    if len(parts) != 2:
+        await msg.answer(
+            "❌ Нужно два аргумента: имя группы и процент.\n"
+            "Пример: <code>Команда1 25</code>",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    name, percent_str = parts[0].strip(), parts[1].strip()
+
+    try:
+        percent = int(percent_str)
+    except ValueError:
+        await msg.answer("❌ Процент должен быть числом.", reply_markup=cancel_kb())
+        return
+
+    if not (0 <= percent <= 100):
+        await msg.answer("❌ Процент от 0 до 100.", reply_markup=cancel_kb())
+        return
+
+    group = groups_repo.get_by_name(name)
+    if group is None:
+        await msg.answer(f"❌ Группа «{name}» не найдена.", reply_markup=cancel_kb())
+        return
+
+    groups_repo.set_percent(group.id, percent)
+    await state.clear()
+    await msg.answer(
+        f"✅ Процент для «{group.name}» теперь {percent}%.",
+        reply_markup=groups_submenu(),
+    )
