@@ -148,7 +148,7 @@ async def cb_reject(cb: CallbackQuery, groups_repo: GroupsRepository) -> None:
             pass
         return
 
-    groups_repo.delete_group(group_id)
+    groups_repo.mark_rejected(group_id)
     try:
         await cb.message.edit_text(f"❌ Заявка от <code>{group.chat_id}</code> отклонена.")
     except Exception:

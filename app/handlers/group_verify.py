@@ -30,21 +30,12 @@ async def cmd_start_in_group(
         )
         return
 
-    # Только админ группы может инициировать
-    member = await bot.get_chat_member(msg.chat.id, msg.from_user.id)
-    if member.status not in ("administrator", "creator"):
-        await msg.answer(
-            "Инициировать верификацию может только администратор группы."
-        )
-        return
-
     group = groups_repo.get_by_chat_id(msg.chat.id)
 
     if group is not None and group.is_verified:
-        await msg.answer(
-            f"✅ Эта группа уже верифицирована». "
-            f"Бот работает.\nПовторная верификация невозможна."
-        )
+        return
+
+    if group is not None and group.rejected:
         return
 
     if group is None:

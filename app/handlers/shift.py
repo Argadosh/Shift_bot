@@ -120,7 +120,6 @@ async def on_shift_photo(
             text = (
                 f"✅ Смена #{shift.id} на «{account.name}» открыта.\n"
                 f"НЕТТО: ${stats['total_net']:,.2f}\n"
-                f"Подписки: ${stats['subscriptions_net']:,.2f}"
             )
             if auto_closed:
                 text += (

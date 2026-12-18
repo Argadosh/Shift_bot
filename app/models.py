@@ -31,6 +31,7 @@ class Group:
     name: str | None = None          # "Команда 1", задаёт супер-админ
     percent: int = 20                # % сотруднику
     is_verified: bool = False
+    rejected: bool = False 
     verified_at: datetime | None = None
     verified_by: int | None = None
 

@@ -17,6 +17,9 @@ from app.services.shifts import calc_own
 
 router = Router(name="period")
 
+from aiogram.enums import ChatType
+router.message.filter(F.chat.type == ChatType.PRIVATE)
+
 
 def _fmt_money(x: Decimal) -> str:
     return f"${x:,.2f}"

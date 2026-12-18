@@ -22,6 +22,9 @@ from app.services.reports import csv_for_employee, csv_for_group, csv_for_all
 
 router = Router(name="export")
 
+from aiogram.enums import ChatType
+router.message.filter(F.chat.type == ChatType.PRIVATE)
+
 
 def _make_csv_file(content: str, filename: str) -> BufferedInputFile:
     return BufferedInputFile(content.encode("utf-8"), filename=filename)

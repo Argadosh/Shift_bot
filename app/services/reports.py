@@ -46,18 +46,10 @@ def render_shift_report(
     groups_repo: GroupsRepository,
     group_percent: int,
 ) -> str:
-    """
-    Текстовый отчёт после закрытия смены.
-    Формат:
-        📅 Дата
-        👤 @username
-        Аккаунт: адидас
-        Касса с долётами: $139.00
-    """
     if shift.end_net is None:
         raise ValueError("Смена не закрыта")
 
-    total = shift.end_net - shift.start_net
+    own = calc_own(shift)
     date_str = shift.start_at.strftime("%d.%m.%Y")
     username = _username_for(groups_repo, shift.employee_id)
 
@@ -65,7 +57,8 @@ def render_shift_report(
         f"📅 {date_str}",
         f"👤 {username}",
         f"Аккаунт: {account_name}",
-        f"Касса с долётами: {_fmt_money(total)}",
+        f"НЕТТО: {_fmt_money(shift.end_net)}",
+        f"Касса при закрытии смены: {_fmt_money(own)}",
     ]
     return "\n".join(lines)
 
@@ -98,7 +91,7 @@ def csv_for_employee(
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["группа", "дата", "аккаунт", "own", "-долеты", "+долеты", "ЗП"])
+    writer.writerow(["группа", "дата", "аккаунт", "own", "-долеты", "+долеты", "процент", "ЗП"])
 
     # Группируем долёты по дате (день)
     dolets_by_date: dict[str, tuple[Decimal, Decimal]] = {}
@@ -129,6 +122,7 @@ def csv_for_employee(
             f"{own:.2f}",
             f"{-minus:.2f}" if minus else "0.00",
             f"{plus:.2f}" if plus else "0.00",
+            percent,
             f"{salary:.2f}",
         ])
 
@@ -172,7 +166,7 @@ def csv_for_group(
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["группа", "username", "дата", "аккаунт", "own", "-долеты", "+долеты", "ЗП"])
+    writer.writerow(["группа", "дата", "аккаунт", "own", "-долеты", "+долеты", "процент", "ЗП"])
 
     for s in shifts:
         account = groups_repo.get_account_by_id(s.account_id)
@@ -201,6 +195,7 @@ def csv_for_group(
             f"{own:.2f}",
             f"{-minus:.2f}" if minus else "0.00",
             f"{plus:.2f}" if plus else "0.00",
+            percent,
             f"{salary:.2f}",
         ])
 
@@ -222,7 +217,7 @@ def csv_for_all(
     """
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["группа", "username", "дата", "аккаунт", "own", "-долеты", "+долеты", "ЗП"])
+    writer.writerow(["группа", "дата", "аккаунт", "own", "-долеты", "+долеты", "процент", "ЗП"])
 
     for group in groups_repo.list_all():
         csv_part = csv_for_group(

@@ -26,6 +26,7 @@ def _row_to_group(row) -> Group:
         name=row["name"],
         percent=row["percent"],
         is_verified=bool(row["is_verified"]),
+        rejected=bool(row["rejected"]),
         verified_at=datetime.fromisoformat(row["verified_at"])
                     if row["verified_at"] else None,
         verified_by=row["verified_by"],
@@ -112,6 +113,14 @@ class GroupsRepository:
             conn.execute(
                 "UPDATE groups SET name = ? WHERE id = ?",
                 (new_name, group_id),
+            )
+
+    def mark_rejected(self, group_id: int) -> None:
+        """Пометить группу как отклонённую (повторная заявка запрещена)."""
+        with connect() as conn:
+            conn.execute(
+                "UPDATE groups SET rejected = 1 WHERE id = ?",
+                (group_id,),
             )
 
     def delete_group(self, group_id: int) -> None:

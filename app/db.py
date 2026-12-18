@@ -27,6 +27,7 @@ def init_db() -> None:
             name          TEXT    UNIQUE,            -- уникальное имя группы
             percent       INTEGER NOT NULL DEFAULT 20,
             is_verified   INTEGER NOT NULL DEFAULT 0,
+            rejected      INTEGER NOT NULL DEFAULT 0,
             verified_at   TEXT,
             verified_by   INTEGER,
             created_at    TEXT NOT NULL
