@@ -19,7 +19,7 @@ from app.middlewares.group_verify import GroupVerifyMiddleware
 from app.middlewares.user import UserMiddleware
 from app.repository_groups import GroupsRepository
 from app.repository_sqlite import SQLiteRepository
-from app.handlers import group_verify, superadmin, shift, dolet, export, admin, help as help_handler, period
+from app.handlers import group_verify, superadmin, shift, dolet, export, admin, help as help_handler, period, menu
 
 
 async def main() -> None:
@@ -33,6 +33,7 @@ async def main() -> None:
     )
     dp = Dispatcher()
 
+    dp.include_router(menu.router)
     dp.include_router(help_handler.router)
     dp.include_router(shift.router)
     dp.include_router(dolet.router)

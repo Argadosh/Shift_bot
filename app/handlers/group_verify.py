@@ -22,13 +22,6 @@ router = Router(name="group_verify")
 async def cmd_start_in_group(
     msg: Message, bot: Bot, groups_repo: GroupsRepository
 ) -> None:
-    # В личке — приветствие
-    if msg.chat.type not in ("group", "supergroup"):
-        await msg.answer(
-            "Привет! Я бот для учёта смен.\n"
-            "Добавьте меня в группу и напишите /start."
-        )
-        return
 
     group = groups_repo.get_by_chat_id(msg.chat.id)
 

@@ -91,7 +91,7 @@ def csv_for_employee(
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["группа", "дата", "аккаунт", "own", "-долеты", "+долеты", "процент", "ЗП"])
+    writer.writerow(["Группа", "Дата", "Аккаунт", "Касса", "-Долеты", "+Долеты", "Процент", "ЗП"])
 
     # Группируем долёты по дате (день)
     dolets_by_date: dict[str, tuple[Decimal, Decimal]] = {}
@@ -166,7 +166,7 @@ def csv_for_group(
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["группа", "дата", "аккаунт", "own", "-долеты", "+долеты", "процент", "ЗП"])
+    writer.writerow(["Группа", "Сотрудник", "Дата", "Аккаунт", "Касса", "-Долеты", "+Долеты", "Процент", "ЗП"])
 
     for s in shifts:
         account = groups_repo.get_account_by_id(s.account_id)
@@ -213,23 +213,78 @@ def csv_for_all(
 ) -> str:
     """
     CSV для супер-админа: все группы в одной таблице.
-    Формат как у тимлида.
+    Колонки: Группа, Тимлид, Дата, Аккаунт, Касса, -Долеты, +Долеты, Процент, ЗП
+    Группировка по группам.
     """
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["группа", "дата", "аккаунт", "own", "-долеты", "+долеты", "процент", "ЗП"])
+    writer.writerow(["Группа", "Тимлид", "Дата", "Аккаунт", "Касса", "-Долеты", "+Долеты", "Процент", "ЗП"])
 
     for group in groups_repo.list_all():
-        csv_part = csv_for_group(
-            repo, groups_repo,
-            group_id=group.id,
-            date_from=date_from, date_to=date_to,
-        )
-        # Пропускаем заголовок (первая строка) у всех, кроме первой
-        lines = csv_part.splitlines()
-        if not lines:
+        # Тимлид(ы) группы — берём первого (или всех через запятую)
+        admins = groups_repo.list_group_admins(group.id)
+        if admins:
+            tl_names = []
+            for a in admins:
+                u = groups_repo.get_user(a.user_id)
+                tl_names.append(f"@{u.username}" if u and u.username else str(a.user_id))
+            teamlead = ", ".join(tl_names)
+        else:
+            teamlead = "—"
+
+        # Смены группы за период
+        all_shifts = repo.all_shifts()
+        shifts = [
+            s for s in all_shifts
+            if s.group_id == group.id
+            and date_from <= s.start_at <= date_to
+            and s.status != ShiftStatus.OPEN
+        ]
+
+        if not shifts:
             continue
-        data_lines = lines[1:] if group.id != groups_repo.list_all()[0].id else lines
-        writer.writerows(csv.reader(data_lines))
+
+        # Долёты по сотрудникам группы
+        employee_ids = set(s.employee_id for s in shifts)
+        dolets_by_emp: dict[int, list[Dolet]] = {}
+        for eid in employee_ids:
+            dolets_by_emp[eid] = [
+                d for d in repo.dolets_for_user(eid, group_id=group.id)
+                if d.status == DoletStatus.APPROVED
+                and date_from <= d.created_at <= date_to
+            ]
+
+        # Сортируем смены по дате (внутри группы)
+        shifts.sort(key=lambda s: s.start_at)
+
+        for s in shifts:
+            account = groups_repo.get_account_by_id(s.account_id)
+            percent = _percent_for(s, group.percent)
+
+            own = calc_own(s)
+            day_key = s.start_at.strftime("%Y-%m-%d")
+
+            plus, minus = Decimal("0"), Decimal("0")
+            for d in dolets_by_emp.get(s.employee_id, []):
+                if d.created_at.strftime("%Y-%m-%d") != day_key:
+                    continue
+                if d.to_user_id == s.employee_id:
+                    plus += d.amount
+                if d.from_user_id == s.employee_id:
+                    minus += d.amount
+
+            salary = (own - minus + plus) * Decimal(percent) / Decimal(100)
+
+            writer.writerow([
+                group.name or group.chat_id,
+                teamlead,
+                s.start_at.strftime("%d.%m.%Y"),
+                account.name if account else "?",
+                f"{own:.2f}",
+                f"{-minus:.2f}" if minus else "0.00",
+                f"{plus:.2f}" if plus else "0.00",
+                percent,
+                f"{salary:.2f}",
+            ])
 
     return output.getvalue()

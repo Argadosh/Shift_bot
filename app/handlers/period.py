@@ -100,7 +100,7 @@ async def _render_period(
 
                 lines.append(
                     f"  Аккаунт: {account.name if account else '?'}: "
-                    f"own {_fmt_money(own)} — Твои {percent}% = {_fmt_money(salary)}"
+                    f"Касса {_fmt_money(own)} — Твои {percent}% = {_fmt_money(salary)}"
                 )
             lines.append("")
 
