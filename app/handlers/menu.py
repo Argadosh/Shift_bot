@@ -246,3 +246,248 @@ async def fsm_percent(
         f"✅ Процент для «{group.name}» теперь {percent}%.",
         reply_markup=groups_submenu(),
     )
+
+# ---------------------------------------------------------------- тимлиды
+
+class TeamleadFSM(StatesGroup):
+    add = State()
+    remove = State()
+
+
+@router.callback_query(F.data == "menu:tl_list")
+async def cb_tl_list(cb: CallbackQuery, groups_repo: GroupsRepository) -> None:
+    if not groups_repo.is_superadmin(cb.from_user.id):
+        await cb.answer("Нет прав.", show_alert=True)
+        return
+
+    # Собираем всех тимлидов по группам
+    pairs: list[tuple[str, str]] = []
+    for g in groups_repo.list_all():
+        for a in groups_repo.list_group_admins(g.id):
+            u = groups_repo.get_user(a.user_id)
+            uname = f"@{u.username}" if u and u.username else str(a.user_id)
+            pairs.append((uname, g.name or str(g.chat_id)))
+
+    if not pairs:
+        await cb.message.edit_text("Тимлидов нет.", reply_markup=teamleads_submenu())
+        await cb.answer()
+        return
+
+    pairs.sort(key=lambda x: x[0])  # сортировка по @username
+
+    lines = ["👔 <b>Список тимлидов:</b>\n"]
+    for uname, gname in pairs:
+        lines.append(f"{uname} — {gname}")
+
+    await cb.message.edit_text("\n".join(lines), reply_markup=teamleads_submenu())
+    await cb.answer()
+
+
+@router.callback_query(F.data == "menu:tl_add")
+async def cb_tl_add(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.message.edit_text(
+        "Введите: <code>название_группы @username</code>\n"
+        "Например: <code>Команда1 @ivan</code>\n\n"
+        "Пользователь должен быть зарегистрирован (написать боту любое сообщение).",
+        reply_markup=None,
+    )
+    await state.set_state(TeamleadFSM.add)
+    await cb.answer()
+
+
+@router.message(TeamleadFSM.add, F.text)
+async def fsm_tl_add(
+    msg: Message, state: FSMContext, groups_repo: GroupsRepository,
+) -> None:
+    if not groups_repo.is_superadmin(msg.from_user.id):
+        await state.clear()
+        return
+
+    parts = msg.text.strip().split(maxsplit=1)
+    if len(parts) != 2:
+        await msg.answer(
+            "❌ Нужно два аргумента: группа и @username.\n"
+            "Пример: <code>Команда1 @ivan</code>",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    group_name, username = parts[0].strip(), parts[1].strip().lstrip("@")
+
+    group = groups_repo.get_by_name(group_name)
+    if group is None:
+        await msg.answer(f"❌ Группа «{group_name}» не найдена.", reply_markup=cancel_kb())
+        return
+
+    user = groups_repo.get_user_by_username(username)
+    if user is None:
+        await msg.answer(
+            f"❌ Пользователь @{username} не найден.\n"
+            f"Попросите его написать боту любое сообщение.",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    groups_repo.add_group_admin(group.id, user_id=user.user_id, added_by=msg.from_user.id)
+    await state.clear()
+    await msg.answer(
+        f"✅ @{username} назначен тимлидом группы «{group.name}».",
+        reply_markup=teamleads_submenu(),
+    )
+
+
+@router.callback_query(F.data == "menu:tl_remove")
+async def cb_tl_remove(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.message.edit_text(
+        "Введите: <code>название_группы @username</code>\n"
+        "Например: <code>Команда1 @ivan</code>",
+        reply_markup=None,
+    )
+    await state.set_state(TeamleadFSM.remove)
+    await cb.answer()
+
+
+@router.message(TeamleadFSM.remove, F.text)
+async def fsm_tl_remove(
+    msg: Message, state: FSMContext, groups_repo: GroupsRepository,
+) -> None:
+    if not groups_repo.is_superadmin(msg.from_user.id):
+        await state.clear()
+        return
+
+    parts = msg.text.strip().split(maxsplit=1)
+    if len(parts) != 2:
+        await msg.answer(
+            "❌ Нужно два аргумента: группа и @username.\n"
+            "Пример: <code>Команда1 @ivan</code>",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    group_name, username = parts[0].strip(), parts[1].strip().lstrip("@")
+
+    group = groups_repo.get_by_name(group_name)
+    if group is None:
+        await msg.answer(f"❌ Группа «{group_name}» не найдена.", reply_markup=cancel_kb())
+        return
+
+    user = groups_repo.get_user_by_username(username)
+    if user is None:
+        await msg.answer(f"❌ Пользователь @{username} не найден.", reply_markup=cancel_kb())
+        return
+
+    if groups_repo.remove_group_admin(group.id, user.user_id):
+        await msg.answer(
+            f"✅ @{username} больше не тимлид группы «{group.name}».",
+            reply_markup=teamleads_submenu(),
+        )
+    else:
+        await msg.answer(
+            f"@{username} не был тимлидом в этой группе.",
+            reply_markup=teamleads_submenu(),
+        )
+    await state.clear()
+
+
+# ---------------------------------------------------------------- супер-админы
+
+class SuperadminFSM(StatesGroup):
+    add = State()
+    remove = State()
+
+
+@router.callback_query(F.data == "menu:sa_list")
+async def cb_sa_list(cb: CallbackQuery, groups_repo: GroupsRepository) -> None:
+    if not groups_repo.is_superadmin(cb.from_user.id):
+        await cb.answer("Нет прав.", show_alert=True)
+        return
+
+    admins = groups_repo.list_superadmins()
+    if not admins:
+        await cb.message.edit_text("Супер-админов нет.", reply_markup=superadmins_submenu())
+        await cb.answer()
+        return
+
+    lines = ["👑 <b>Супер-админы:</b>\n"]
+    for sa in admins:
+        u = groups_repo.get_user(sa.user_id)
+        uname = f"@{u.username}" if u and u.username else str(sa.user_id)
+        lines.append(f"• {uname}")
+
+    await cb.message.edit_text("\n".join(lines), reply_markup=superadmins_submenu())
+    await cb.answer()
+
+
+@router.callback_query(F.data == "menu:sa_add")
+async def cb_sa_add(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.message.edit_text(
+        "Введите <b>@username</b> пользователя, которого хотите назначить супер-админом.\n"
+        "Например: <code>@ivan</code>",
+        reply_markup=None,
+    )
+    await state.set_state(SuperadminFSM.add)
+    await cb.answer()
+
+
+@router.message(SuperadminFSM.add, F.text)
+async def fsm_sa_add(
+    msg: Message, state: FSMContext, groups_repo: GroupsRepository,
+) -> None:
+    if not groups_repo.is_superadmin(msg.from_user.id):
+        await state.clear()
+        return
+
+    username = msg.text.strip().lstrip("@")
+    user = groups_repo.get_user_by_username(username)
+    if user is None:
+        await msg.answer(
+            f"❌ Пользователь @{username} не найден.\n"
+            f"Попросите его написать боту любое сообщение.",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    groups_repo.add_superadmin(user.user_id, added_by=msg.from_user.id)
+    await state.clear()
+    await msg.answer(
+        f"✅ @{username} назначен супер-админом.",
+        reply_markup=superadmins_submenu(),
+    )
+
+
+@router.callback_query(F.data == "menu:sa_remove")
+async def cb_sa_remove(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.message.edit_text(
+        "Введите <b>@username</b> супер-админа, которого хотите снять.\n"
+        "Например: <code>@ivan</code>",
+        reply_markup=None,
+    )
+    await state.set_state(SuperadminFSM.remove)
+    await cb.answer()
+
+
+@router.message(SuperadminFSM.remove, F.text)
+async def fsm_sa_remove(
+    msg: Message, state: FSMContext, groups_repo: GroupsRepository,
+) -> None:
+    if not groups_repo.is_superadmin(msg.from_user.id):
+        await state.clear()
+        return
+
+    username = msg.text.strip().lstrip("@")
+    user = groups_repo.get_user_by_username(username)
+    if user is None:
+        await msg.answer(f"❌ Пользователь @{username} не найден.", reply_markup=cancel_kb())
+        return
+
+    if groups_repo.remove_superadmin(user.user_id):
+        await msg.answer(
+            f"✅ @{username} больше не супер-админ.",
+            reply_markup=superadmins_submenu(),
+        )
+    else:
+        await msg.answer(
+            f"@{username} не был супер-админом.",
+            reply_markup=superadmins_submenu(),
+        )
+    await state.clear()
