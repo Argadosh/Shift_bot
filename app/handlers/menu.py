@@ -491,3 +491,201 @@ async def fsm_sa_remove(
             reply_markup=superadmins_submenu(),
         )
     await state.clear()
+
+from datetime import datetime
+from calendar import monthrange
+from app.services.reports import csv_for_group, csv_for_all
+from app.repository_sqlite import SQLiteRepository
+from aiogram.types import (
+    BufferedInputFile, CallbackQuery, InlineKeyboardButton,
+    InlineKeyboardMarkup, Message,
+)
+
+
+def _month_bounds() -> tuple[datetime, datetime]:
+    now = datetime.utcnow()
+    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0), now
+
+
+# ---------------------------------------------------------------- отчёты: супер-админ / тимлид
+
+@router.callback_query(F.data == "menu:reports_all")
+async def cb_reports_all(
+    cb: CallbackQuery, groups_repo: GroupsRepository, repo: SQLiteRepository,
+) -> None:
+    if not groups_repo.is_superadmin(cb.from_user.id):
+        await cb.answer("Нет прав.", show_alert=True)
+        return
+
+    start, end = _month_bounds()
+    csv_text = csv_for_all(repo, groups_repo, date_from=start, date_to=end)
+    filename = f"all_groups_{datetime.utcnow():%Y%m}.csv"
+    await cb.message.answer_document(
+        BufferedInputFile(csv_text.encode("utf-8"), filename=filename)
+    )
+    await cb.answer("Файл отправлен.")
+
+
+@router.callback_query(F.data == "menu:reports_group")
+async def cb_reports_group(
+    cb: CallbackQuery, groups_repo: GroupsRepository,
+) -> None:
+    is_sa = groups_repo.is_superadmin(cb.from_user.id)
+    my_groups = groups_repo.groups_for_admin(cb.from_user.id)
+
+    if is_sa:
+        groups = groups_repo.list_all()
+    elif my_groups:
+        groups = my_groups
+    else:
+        await cb.answer("Нет прав.", show_alert=True)
+        return
+
+    if not groups:
+        await cb.message.edit_text("Групп нет.", reply_markup=reports_submenu())
+        await cb.answer()
+        return
+
+    buttons = [
+        [InlineKeyboardButton(
+            text=f"{g.name or g.chat_id}",
+            callback_data=f"menu:reports_group:{g.id}",
+        )]
+        for g in groups
+    ]
+    buttons.append([InlineKeyboardButton(text="⬅ Назад", callback_data="menu:reports")])
+    await cb.message.edit_text(
+        "Выберите группу для отчёта:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+    )
+    await cb.answer()
+
+
+@router.callback_query(F.data.startswith("menu:reports_group:"))
+async def cb_reports_group_export(
+    cb: CallbackQuery, groups_repo: GroupsRepository, repo: SQLiteRepository,
+) -> None:
+    group_id = int(cb.data.split(":", 2)[2])
+    user_id = cb.from_user.id
+
+    is_sa = groups_repo.is_superadmin(user_id)
+    is_tl = groups_repo.is_group_admin(group_id, user_id)
+    if not (is_sa or is_tl):
+        await cb.answer("Нет прав.", show_alert=True)
+        return
+
+    group = groups_repo.get_by_id(group_id)
+    if group is None:
+        await cb.answer("Группа не найдена.", show_alert=True)
+        return
+
+    start, end = _month_bounds()
+    csv_text = csv_for_group(
+        repo, groups_repo,
+        group_id=group_id,
+        date_from=start, date_to=end,
+    )
+    filename = f"{group.name or group.chat_id}_{datetime.utcnow():%Y%m}.csv"
+    await cb.message.answer_document(
+        BufferedInputFile(csv_text.encode("utf-8"), filename=filename)
+    )
+    await cb.answer("Файл отправлен.")
+
+
+# ---------------------------------------------------------------- отчёты: сотрудник
+
+@router.callback_query(F.data == "menu:emp_day")
+async def cb_emp_day(
+    cb: CallbackQuery, repo: SQLiteRepository, groups_repo: GroupsRepository,
+) -> None:
+    from app.handlers.period import _day_bounds, _render_period
+    start, end = _day_bounds()
+    await _render_period(cb.message, start, end, repo, groups_repo, "день")
+    await cb.answer()
+
+
+@router.callback_query(F.data == "menu:emp_month")
+async def cb_emp_month(
+    cb: CallbackQuery, repo: SQLiteRepository, groups_repo: GroupsRepository,
+) -> None:
+    from app.handlers.period import _month_bounds as _period_month_bounds, _render_period
+    start, end = _period_month_bounds()
+    await _render_period(cb.message, start, end, repo, groups_repo, "месяц")
+    await cb.answer()
+
+
+@router.callback_query(F.data == "menu:emp_period")
+async def cb_emp_period(
+    cb: CallbackQuery, repo: SQLiteRepository, groups_repo: GroupsRepository,
+) -> None:
+    from app.handlers.period import _half_month_bounds, _render_period
+    start, end = _half_month_bounds()
+    await _render_period(cb.message, start, end, repo, groups_repo, "полумесяц")
+    await cb.answer()
+
+
+@router.callback_query(F.data == "menu:emp_custom")
+async def cb_emp_custom(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.message.edit_text(
+        "Введите период в формате:\n"
+        "<code>ДД.ММ.ГГГГ ДД.ММ.ГГГГ</code>\n"
+        "Например: <code>12.12.2026 16.12.2026</code>\n\n"
+        "Для сотрудников — только в пределах текущего месяца.",
+        reply_markup=None,
+    )
+    await state.set_state(CustomPeriodFSM.waiting)
+    await cb.answer()
+
+
+class CustomPeriodFSM(StatesGroup):
+    waiting = State()
+
+
+@router.message(CustomPeriodFSM.waiting, F.text)
+async def fsm_custom_period(
+    msg: Message, state: FSMContext, repo: SQLiteRepository, groups_repo: GroupsRepository,
+) -> None:
+    from app.handlers.period import _render_period
+
+    parts = msg.text.strip().split()
+    if len(parts) != 2:
+        await msg.answer(
+            "❌ Нужно две даты через пробел. Пример: <code>12.12.2026 16.12.2026</code>",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    try:
+        start = datetime.strptime(parts[0], "%d.%m.%Y")
+        end = datetime.strptime(parts[1], "%d.%m.%Y").replace(hour=23, minute=59, second=59)
+    except ValueError:
+        await msg.answer(
+            "❌ Неверный формат даты. Пример: <code>12.12.2026 16.12.2026</code>",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    if start > end:
+        await msg.answer("❌ Дата начала позже даты конца.", reply_markup=cancel_kb())
+        return
+
+    # Проверка границ — только для сотрудников
+    user_id = msg.from_user.id
+    is_sa = groups_repo.is_superadmin(user_id)
+    is_tl = bool(groups_repo.groups_for_admin(user_id))
+
+    if not (is_sa or is_tl):
+        now = datetime.utcnow()
+        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        last_day = monthrange(now.year, now.month)[1]
+        month_end = now.replace(day=last_day, hour=23, minute=59, second=59, microsecond=0)
+        if start < month_start or end > month_end:
+            await msg.answer(
+                "❌ Даты должны быть в пределах текущего месяца.\n"
+                f"Допустимый период: {month_start:%d.%m.%Y} — {month_end:%d.%m.%Y}",
+                reply_markup=cancel_kb(),
+            )
+            return
+
+    await state.clear()
+    await _render_period(msg, start, end, repo, groups_repo, "кастомный период")
