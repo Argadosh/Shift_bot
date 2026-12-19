@@ -143,18 +143,18 @@ async def cmd_custom(msg: Message, state: FSMContext) -> None:
     await state.set_state(CustomPeriod.waiting_dates)
 
 
-@router.message(CustomPeriod.waiting_dates, F.text)
+@router.message(Command("custom"))
 async def custom_dates(
-    msg: Message, state: FSMContext, repo: SQLiteRepository, groups_repo: GroupsRepository
+    msg: Message, repo: SQLiteRepository, groups_repo: GroupsRepository
 ) -> None:
     parts = msg.text.strip().split()
-    if len(parts) != 2:
+    if len(parts) != 3:
         await msg.reply("Нужно две даты через пробел.")
         return
 
     try:
-        start = datetime.strptime(parts[0], "%d.%m.%Y")
-        end = datetime.strptime(parts[1], "%d.%m.%Y").replace(
+        start = datetime.strptime(parts[1], "%d.%m.%Y")
+        end = datetime.strptime(parts[2], "%d.%m.%Y").replace(
             hour=23, minute=59, second=59
         )
     except ValueError:
@@ -183,5 +183,4 @@ async def custom_dates(
             )
             return
 
-    await state.clear()
     await _render_period(msg, start, end, repo, groups_repo, "кастомный период")

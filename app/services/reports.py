@@ -139,10 +139,6 @@ def csv_for_group(
     date_from: datetime,
     date_to: datetime,
 ) -> str:
-    """
-    CSV для тимлида: все смены группы за период.
-    Колонки: группа, username, дата, аккаунт, own, -долеты, +долеты, ЗП
-    """
     all_shifts = repo.all_shifts()
     shifts = [
         s for s in all_shifts
@@ -154,11 +150,8 @@ def csv_for_group(
     group = groups_repo.get_by_id(group_id)
     percent_default = group.percent if group else 20
 
-    # Собираем долёты по группе
-        # Все approved долёты группы за период (по created_at)
-    # Собираем через dolets_for_user для всех сотрудников из смен
     employee_ids = set(s.employee_id for s in shifts)
-    # Также добавляем получателей долётов (могут не быть в shifts)
+
     all_dolets: list[Dolet] = []
     for eid in employee_ids:
         all_dolets.extend(repo.dolets_for_user(eid, group_id=group_id))
@@ -193,7 +186,8 @@ def csv_for_group(
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Group", "Username", "Date", "Account", "Open_net", "Close_net", "-Dolet", "+Dolet", "Percent", "Salary"])
+    writer.writerow(["ID_Shift", "Group", "Username", "Date", "Account",
+                    "Open_net", "Close_net", "-Dolet", "+Dolet", "Percent", "Salary"])
 
     for s in shifts:
         account = groups_repo.get_account_by_id(s.account_id)
@@ -207,6 +201,7 @@ def csv_for_group(
         salary = (own - minus + plus) * Decimal(percent) / Decimal(100)
 
         writer.writerow([
+            s.id,
             group.name if group else "?",
             username,
             s.start_at.strftime("%d.%m.%Y"),
@@ -231,20 +226,14 @@ def csv_for_all(
     date_from: datetime,
     date_to: datetime,
 ) -> str:
-    """
-    CSV для супер-админа: все группы в одной таблице.
-    Заголовок: group, teamlead, username, date, account,
-            open_net, close_net, -dolet, +dolet, percent, salary
-    """
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
-        "Group", "Teamlead", "Username", "Date", "Account",
+        "ID_Shift", "Group", "Teamlead", "Username", "Date", "Account",
         "Open_net", "Close_net", "-Dolet", "+Dolet", "Percent", "Salary",
     ])
 
     for group in groups_repo.list_all():
-        # Тимлид(ы) группы
         admins = groups_repo.list_group_admins(group.id)
         if admins:
             tl_names = []
@@ -270,9 +259,9 @@ def csv_for_all(
         reader = csv.reader(lines[1:])
         for row in reader:
             # row: group, username, date, account, open_net, close_net, -dolet, +dolet, percent, salary
-            if len(row) >= 10:
+            if len(row) >= 11:
                 # Вставляем teamlead после group
-                new_row = [row[0], teamlead] + row[1:]
+                new_row = [row[1], teamlead] + row[1:]
                 writer.writerow(new_row)
 
     return output.getvalue()

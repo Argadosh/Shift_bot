@@ -19,7 +19,7 @@ from app.middlewares.group_verify import GroupVerifyMiddleware
 from app.middlewares.user import UserMiddleware
 from app.repository_groups import GroupsRepository
 from app.repository_sqlite import SQLiteRepository
-from app.handlers import group_verify, superadmin, shift, dolet, export, admin, help as help_handler, period, menu
+from app.handlers import group_verify, superadmin, shift, dolet, help as help_handler, period, menu
 
 
 async def main() -> None:
@@ -33,12 +33,18 @@ async def main() -> None:
     )
     dp = Dispatcher()
 
+    # Middleware
+    dp.message.middleware(UserMiddleware(groups_repo))
+    dp.message.middleware(GroupVerifyMiddleware(groups_repo))
+
+    # Репозитории в data
+    dp["groups_repo"] = groups_repo
+    dp["repo"] = shift_repo
+
     dp.include_router(menu.router)
     dp.include_router(help_handler.router)
     dp.include_router(shift.router)
     dp.include_router(dolet.router)
-    dp.include_router(export.router)
-    dp.include_router(admin.router)
     dp.include_router(period.router)
     dp.include_router(group_verify.router)
     dp.include_router(superadmin.router)
@@ -49,14 +55,6 @@ async def main() -> None:
     # Первый супер-админ из .env
     if SUPERADMIN_ID:
         groups_repo.add_superadmin(SUPERADMIN_ID, added_by=None)
-
-    # Middleware
-    dp.message.middleware(UserMiddleware(groups_repo))
-    dp.message.middleware(GroupVerifyMiddleware(groups_repo))
-
-    # Репозитории в data
-    dp["groups_repo"] = groups_repo
-    dp["repo"] = shift_repo
 
     logging.info("Бот запущен. Ctrl+C для остановки.")
     try:
