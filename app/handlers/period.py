@@ -97,9 +97,9 @@ async def _render_period(
                 dolets_out_by_shift.get(d.from_shift_id, Decimal("0")) + d.amount
             )
         if d.to_shift_id is not None:
-            dolets_in_by_shift[d.to_shift_id] = (
-                dolets_in_by_shift.get(d.to_shift_id, Decimal("0")) + d.amount
-            )
+                dolets_in_by_shift[d.to_shift_id] = (
+                    dolets_in_by_shift.get(d.to_shift_id, Decimal("0")) + d.amount
+                )
 
     lines = [f"Период: {start:%d.%m.%Y} — {end:%d.%m.%Y}", ""]
     grand_total = Decimal("0")

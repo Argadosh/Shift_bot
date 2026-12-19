@@ -29,6 +29,7 @@ def main_menu(is_sa: bool, is_tl: bool) -> InlineKeyboardMarkup:
     else:
         buttons = [
             InlineKeyboardButton(text="📊 Итоги", callback_data="menu:employee_reports"),
+            InlineKeyboardButton(text="📊 CSV", callback_data="menu:emp_csv"),
         ]
     return InlineKeyboardMarkup(inline_keyboard=_grid(buttons))
 
@@ -84,7 +85,7 @@ def employee_reports_submenu() -> InlineKeyboardMarkup:
     buttons = [
         InlineKeyboardButton(text="День", callback_data="menu:emp_day"),
         InlineKeyboardButton(text="Месяц", callback_data="menu:emp_month"),
-        InlineKeyboardButton(text="Полумесяц", callback_data="menu:emp_period"),
+        InlineKeyboardButton(text="Текущий период", callback_data="menu:emp_period"),
         InlineKeyboardButton(text="Кастомный", callback_data="menu:emp_custom"),
         InlineKeyboardButton(text="⬅ Назад", callback_data="menu:main"),
     ]

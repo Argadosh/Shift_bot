@@ -196,7 +196,11 @@ async def manual_start_data(
     await state.clear()
 
     account = groups_repo.get_account_by_id(st["account_id"])
-    group = groups_repo.apply_next_percent_if_due(group.id, now_msk())
+    group = groups_repo.get_by_id(st["group_id"])
+    if group is None:
+        await msg.answer("❌ Группа не найдена.")
+        return
+    group = groups_repo.apply_next_percent_if_due(st["group_id"], now_msk())
 
     try:
         shift, auto_closed = open_shift(
@@ -244,6 +248,9 @@ async def manual_end_data(
 
     account = groups_repo.get_account_by_id(st["account_id"])
     group = groups_repo.get_by_id(st["group_id"])
+    if group is None:
+        await msg.answer("❌ Группа не найдена.")
+        return
 
     try:
         shift = close_shift(

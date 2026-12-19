@@ -59,6 +59,10 @@ def render_shift_report(
         (d.amount for d in all_dolets if d.status == DoletStatus.APPROVED and d.from_shift_id == shift.id),
         Decimal("0"),
     )
+    dolet_in = sum(
+        (d.amount for d in all_dolets if d.status == DoletStatus.APPROVED and d.to_shift_id == shift.id),
+        Decimal("0"),
+    )
 
     lines = [
         f"📅 {date_str}",
@@ -69,6 +73,8 @@ def render_shift_report(
     ]
     if dolet_out:
         lines.append(f"Чужие продажи: {_fmt_money(dolet_out)}")
+    if dolet_in:
+        lines.append(f"Долеты тебе: {_fmt_money(dolet_in)}")
         
     return "\n".join(lines)
 
@@ -83,10 +89,6 @@ def csv_for_employee(
     date_from: datetime,
     date_to: datetime,
 ) -> str:
-    """
-    CSV для сотрудника: его смены за период + долёты.
-    Колонки: группа, дата, аккаунт, own, -долеты, +долеты, ЗП
-    """
     all_shifts = repo.shifts_for_employee(employee_id)
     shifts = [
         s for s in all_shifts
@@ -94,25 +96,29 @@ def csv_for_employee(
     ]
 
     all_dolets = repo.dolets_for_user(employee_id)
-    dolets = [
+    all_dolets = repo.dolets_for_user(employee_id)
+    approved_dolets = [
         d for d in all_dolets
-        if date_from <= d.created_at <= date_to and d.status == DoletStatus.APPROVED
+        if d.status == DoletStatus.APPROVED
+        and d.dolet_date is not None
+        and date_from <= d.dolet_date <= date_to
     ]
+
+    minus_by_shift: dict[int, Decimal] = {}
+    plus_by_shift: dict[int, Decimal] = {}
+    for d in approved_dolets:
+        if d.from_shift_id is not None:
+            minus_by_shift[d.from_shift_id] = (
+                minus_by_shift.get(d.from_shift_id, Decimal("0")) + d.amount
+            )
+        if d.to_shift_id is not None:
+            plus_by_shift[d.to_shift_id] = (
+                plus_by_shift.get(d.to_shift_id, Decimal("0")) + d.amount
+            )
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Group", "Date", "Account", "Own", "-Dolet", "+Dolet", "Salary"])
-
-    # Группируем долёты по дате (день)
-    dolets_by_date: dict[str, tuple[Decimal, Decimal]] = {}
-    for d in dolets:
-        key = d.created_at.strftime("%Y-%m-%d")
-        plus, minus = dolets_by_date.get(key, (Decimal("0"), Decimal("0")))
-        if d.to_user_id == employee_id:
-            plus += d.amount
-        if d.from_user_id == employee_id:
-            minus += d.amount
-        dolets_by_date[key] = (plus, minus)
+    writer.writerow(["Group", "Date", "Account", "Own", "-Dolet", "+Dolet", "Percent" ,"Salary"])
 
     for s in shifts:
         group = groups_repo.get_by_id(s.group_id)
@@ -120,9 +126,8 @@ def csv_for_employee(
         percent = _percent_for(s, group.percent if group else 20)
 
         own = calc_own(s)
-        day_key = s.start_at.strftime("%Y-%m-%d")
-        plus, minus = dolets_by_date.get(day_key, (Decimal("0"), Decimal("0")))
-
+        plus = plus_by_shift.get(s.id, Decimal("0"))
+        minus = minus_by_shift.get(s.id, Decimal("0"))
         salary = (own - minus + plus) * Decimal(percent) / Decimal(100)
 
         writer.writerow([
@@ -140,6 +145,41 @@ def csv_for_employee(
 
 
 # ------------------------------------------------------------------ CSV: тимлид
+
+def csv_for_teamlead(
+    repo: SQLiteRepository,
+    groups_repo: GroupsRepository,
+    *,
+    group_ids: list[int],
+    date_from: datetime,
+    date_to: datetime,
+) -> str:
+    """
+    CSV для тимлида: объединяет csv_for_group по его группам.
+    Заголовок — как у csv_for_group (без Teamlead, потому что
+    тимлид один и тот же).
+    """
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "ID_Shift", "Group", "Username", "Date", "Account",
+        "Open_net", "Close_net", "-Dolet", "+Dolet", "Percent", "Salary",
+    ])
+
+    for gid in group_ids:
+        part = csv_for_group(
+            repo, groups_repo,
+            group_id=gid,
+            date_from=date_from, date_to=date_to,
+        )
+        lines = part.splitlines()
+        if len(lines) <= 1:
+            continue
+        reader = csv.reader(lines[1:])
+        for row in reader:
+            writer.writerow(row)
+
+    return output.getvalue()
 
 def csv_for_group(
     repo: SQLiteRepository,
@@ -217,7 +257,7 @@ def csv_for_group(
             s.start_at.strftime("%d.%m.%Y"),
             account.name if account else "?",
             f"{s.start_net:.2f}",
-            f"{s.end_net:.2f}",
+            f"{s.end_net:.2f}" if s.end_net is not None else "0.00",
             f"{-minus:.2f}" if minus else "0.00",
             f"{plus:.2f}" if plus else "0.00",
             percent,

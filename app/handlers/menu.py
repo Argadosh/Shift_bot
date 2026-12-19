@@ -83,6 +83,29 @@ async def cb_employee_reports(cb: CallbackQuery) -> None:
     await cb.message.edit_text("Итоги за период:", reply_markup=employee_reports_submenu())
     await cb.answer()
 
+@router.callback_query(F.data == "menu:emp_csv")
+async def cb_emp_csv(
+    cb: CallbackQuery,
+    repo: SQLiteRepository,
+    groups_repo: GroupsRepository,
+) -> None:
+    now = now_msk()
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = now
+
+    csv_text = csv_for_employee(
+        repo, groups_repo,
+        employee_id=cb.from_user.id,
+        date_from=start, date_to=end,
+    )
+    await cb.message.answer_document(
+        BufferedInputFile(
+            csv_text.encode("utf-8"),
+            filename=f"my_report_{now:%Y%m}.csv",
+        )
+    )
+    await cb.answer("Файл отправлен.")
+
 from aiogram.fsm.state import State, StatesGroup
 from decimal import Decimal
 
@@ -506,7 +529,7 @@ async def fsm_sa_remove(
 
 from datetime import datetime
 from calendar import monthrange
-from app.services.reports import csv_for_group, csv_for_all
+from app.services.reports import csv_for_employee, csv_for_group, csv_for_teamlead, csv_for_all
 from app.repository_sqlite import SQLiteRepository
 from aiogram.types import (
     BufferedInputFile, CallbackQuery, InlineKeyboardButton,
@@ -520,10 +543,6 @@ def _month_bounds() -> tuple[datetime, datetime]:
 
 
 # ---------------------------------------------------------------- отчёты: супер-админ / тимлид
-
-import csv
-import io
-from app.config import now_msk
 
 @router.callback_query(F.data == "menu:reports_all")
 async def cb_reports_all(
@@ -545,30 +564,12 @@ async def cb_reports_all(
         csv_text = csv_for_all(repo, groups_repo, date_from=start, date_to=end)
         filename = f"all_groups_{now_msk():%Y%m}.csv"
     else:
-        # Тимлид — только свои группы, объединяем в один CSV
-        parts = []
-        for g in is_tl:
-            part = csv_for_group(
-                repo, groups_repo,
-                group_id=g.id,
-                date_from=start, date_to=end,
-            )
-            lines = part.splitlines()
-            if len(lines) > 1:
-                parts.append(lines)
-
-        if not parts:
-            await cb.answer("Нет данных.", show_alert=True)
-            return
-
-        # Заголовок от первой группы + строки от всех
-        output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow(parts[0][0])
-        for lines in parts:
-            for line in lines[1:]:
-                writer.writerow(next(csv.reader([line])))
-        csv_text = output.getvalue()
+        group_ids = [g.id for g in is_tl]
+        csv_text = csv_for_teamlead(
+            repo, groups_repo,
+            group_ids=group_ids,
+            date_from=start, date_to=end,
+        )
         filename = f"my_groups_{now_msk():%Y%m}.csv"
 
     await cb.message.answer_document(
@@ -875,8 +876,8 @@ async def cb_fix(
 
     lines.append(
         "\nВведите 9 значений:\n"
-        "<code>ID Касса при открытии Касса при закрытии Сумма от подписок при открытии Сумма от подписок при закрытии "
-        "Доход от рефералов при открытии Доход от рефералов при закрытии Доход от стримов при открытии Доход от стримов при закрытии</code>\n"
+        "<code>ID|Касса при открытии|Касса при закрытии|Сумма от подписок при открытии|Сумма от подписок при закрытии|"
+        "Доход от рефералов при открытии|Доход от рефералов при закрытии|Доход от стримов при открытии|Доход от стримов при закрытии</code>\n"
         "Например: <code>5 200.00 343.80 2.80 3.80 0 0 0 0</code>"
     )
 
@@ -903,8 +904,8 @@ async def fsm_fix_shift_data(
     parts = msg.text.strip().split()
     if len(parts) != 9:
         await msg.answer(
-            "❌ Нужно 9 значений: <code>Нетто при открытии Нетто при закрытии Подписчики при открытии Подписчики при закрытии "
-                "Рефералы при открытии Рефералы при закрытии Стримы при открытии Стримы при закрытии</code>\n"
+            "❌ Нужно 9 значений: <code>ID|Касса при открытии|Касса при закрытии|Сумма от подписок при открытии|Сумма от подписок при закрытии|"
+            "Доход от рефералов при открытии|Доход от рефералов при закрытии|Доход от стримов при открытии|Доход от стримов при закрытии</code>\n"
             "Пример: <code>5 200.00 343.80 2.80 3.80 0 0 0 0</code>",
             reply_markup=cancel_kb(),
         )

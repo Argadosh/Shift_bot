@@ -99,6 +99,19 @@ def approve_dolet(
         raise ShiftError(f"Долёт уже в статусе {dolet.status.value}.")
 
     dolet.status = DoletStatus.APPROVED
+    if dolet.from_shift_id is None and dolet.dolet_date is not None:
+        prev = find_previous_closed_shift(
+            repo,
+            group_id=dolet.group_id,
+            account_id=dolet.account_id,
+            user_id=dolet.from_user_id,
+            before=dolet.dolet_date,
+        )
+        if prev is not None:
+            prev.end_net = (prev.end_net or Decimal("0")) + dolet.amount
+            prev.edited_by = approved_by
+            prev.edited_at = now_msk()
+            repo.update_shift(prev)
     dolet.approved_by = approved_by
     dolet.approved_at = now_msk()
     repo.update_dolet(dolet)
@@ -197,3 +210,27 @@ def find_receiver_shift(
         return min(in_prev, key=lambda s: abs((s.start_at - moment).total_seconds()))
 
     return None
+
+def find_previous_closed_shift(
+    repo: SQLiteRepository,
+    *,
+    group_id: int,
+    account_id: int,
+    user_id: int,
+    before: datetime,
+) -> Shift | None:
+    """Ближайшая закрытая смена сотрудника на аккаунте до момента before."""
+    from app.models import ShiftStatus
+    all_shifts = repo.all_shifts()
+    candidates = [
+        s for s in all_shifts
+        if s.group_id == group_id
+        and s.account_id == account_id
+        and s.employee_id == user_id
+        and s.status == ShiftStatus.CLOSED
+        and s.end_at is not None
+        and s.end_at <= before
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda s: s.end_at)
