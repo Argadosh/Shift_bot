@@ -15,6 +15,7 @@ from app.db import connect
 from app.models import (
     Group, Account, User, SuperAdmin, GroupAdmin,
 )
+from app.config import now_msk
 
 
 # --------------------------------------------------------------- helpers
@@ -25,6 +26,9 @@ def _row_to_group(row) -> Group:
         chat_id=row["chat_id"],
         name=row["name"],
         percent=row["percent"],
+        next_percent=row["next_percent"],
+        next_percent_date=datetime.fromisoformat(row["next_percent_date"])
+            if row["next_percent_date"] else None,
         is_verified=bool(row["is_verified"]),
         rejected=bool(row["rejected"]),
         verified_at=datetime.fromisoformat(row["verified_at"])
@@ -133,7 +137,7 @@ class GroupsRepository:
             conn.execute("DELETE FROM groups WHERE id = ?", (group_id,))
 
     def create_pending(self, chat_id: int) -> Group:
-        now = datetime.utcnow()
+        now = now_msk()
         with connect() as conn:
             cur = conn.execute(
                 """INSERT INTO groups (chat_id, created_at)
@@ -145,7 +149,7 @@ class GroupsRepository:
 
     def approve(self, group_id: int, name: str,
                 admin_tg_id: int, percent: int = 20) -> Group:
-        now = datetime.utcnow()
+        now = now_msk()
         with connect() as conn:
             conn.execute(
                 """UPDATE groups SET
@@ -169,6 +173,38 @@ class GroupsRepository:
                 "SELECT * FROM groups ORDER BY id"
             ).fetchall()
         return [_row_to_group(r) for r in rows]
+
+    def set_next_percent(self, group_id: int, percent: int, date: datetime) -> None:
+        """Установить будущий процент (применится при открытии смены после date)."""
+        with connect() as conn:
+            conn.execute(
+                "UPDATE groups SET next_percent = ?, next_percent_date = ? WHERE id = ?",
+                (percent, date.isoformat(), group_id),
+            )
+
+    def apply_next_percent_if_due(self, group_id: int, moment: datetime) -> Group:
+        """
+        Если next_percent_date <= moment — применяем next_percent
+        (меняем percent, сбрасываем next).
+        Возвращает обновлённую группу.
+        """
+        group = self.get_by_id(group_id)
+        if group is None:
+            return None
+        if (group.next_percent is not None
+                and group.next_percent_date is not None
+                and group.next_percent_date <= moment):
+            with connect() as conn:
+                conn.execute(
+                    """UPDATE groups SET
+                        percent = ?,
+                        next_percent = NULL,
+                        next_percent_date = NULL
+                    WHERE id = ?""",
+                    (group.next_percent, group_id),
+                )
+            return self.get_by_id(group_id)
+        return group
 
     # ---------------------------------------------------------- accounts
 
@@ -196,7 +232,7 @@ class GroupsRepository:
         existing = self.get_account(group_id, name)
         if existing:
             return existing
-        now = datetime.utcnow()
+        now = now_msk()
         with connect() as conn:
             cur = conn.execute(
                 "INSERT INTO accounts (group_id, name, created_at) VALUES (?, ?, ?)",
@@ -218,7 +254,7 @@ class GroupsRepository:
     def upsert_user(self, user_id: int, username: str | None,
                     full_name: str) -> User:
         """Обновить или создать пользователя. Вызывается middleware."""
-        now = datetime.utcnow().isoformat()
+        now = now_msk().isoformat()
         with connect() as conn:
             conn.execute(
                 """INSERT INTO users (user_id, username, full_name, updated_at)
@@ -257,7 +293,7 @@ class GroupsRepository:
         return row is not None
 
     def add_superadmin(self, user_id: int, added_by: int | None) -> None:
-        now = datetime.utcnow().isoformat()
+        now = now_msk().isoformat()
         with connect() as conn:
             conn.execute(
                 """INSERT OR IGNORE INTO superadmins (user_id, added_by, added_at)
@@ -292,7 +328,7 @@ class GroupsRepository:
 
     def add_group_admin(self, group_id: int, user_id: int,
                         added_by: int) -> None:
-        now = datetime.utcnow().isoformat()
+        now = now_msk().isoformat()
         with connect() as conn:
             conn.execute(
                 """INSERT OR IGNORE INTO group_admins

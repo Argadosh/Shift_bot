@@ -78,6 +78,9 @@ def _row_to_dolet(row) -> Dolet:
         approved_by=row["approved_by"],
         approved_at=_str_to_dt(row["approved_at"]),
         created_at=_str_to_dt(row["created_at"]),
+        dolet_date=_str_to_dt(row["dolet_date"]),
+        from_shift_id=row["from_shift_id"],
+        to_shift_id=row["to_shift_id"],
     )
 
 
@@ -198,8 +201,9 @@ class SQLiteRepository:
                 """INSERT INTO dolets
                     (group_id, account_id, from_user_id, to_user_id,
                     amount, screenshot_id, status, approved_by,
-                    approved_at, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    approved_at, created_at,
+                    dolet_date, from_shift_id, to_shift_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     dolet.group_id, dolet.account_id,
                     dolet.from_user_id, dolet.to_user_id,
@@ -209,6 +213,9 @@ class SQLiteRepository:
                     dolet.approved_by,
                     _dt_to_str(dolet.approved_at),
                     _dt_to_str(dolet.created_at),
+                    _dt_to_str(dolet.dolet_date),
+                    dolet.from_shift_id,
+                    dolet.to_shift_id,
                 ),
             )
             dolet.id = cur.lastrowid

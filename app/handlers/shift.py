@@ -27,6 +27,7 @@ from app.services.ocr_queue import ocr_extract
 from app.services.shifts import open_shift, close_shift
 from app.services.reports import render_shift_report
 from app.repository import ShiftError
+from app.config import now_msk
 
 router = Router(name="shift")
 
@@ -194,7 +195,7 @@ async def manual_start_data(
     await state.clear()
 
     account = groups_repo.get_account_by_id(st["account_id"])
-    group = groups_repo.get_by_id(st["group_id"])
+    group = groups_repo.apply_next_percent_if_due(group.id, now_msk())
 
     try:
         shift, auto_closed = open_shift(

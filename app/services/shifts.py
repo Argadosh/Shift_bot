@@ -9,7 +9,8 @@ from decimal import Decimal
 from app.models import Shift, ShiftStatus
 from app.repository import ShiftError
 from app.repository_sqlite import SQLiteRepository
-
+from app.repository_groups import GroupsRepository
+from app.config import now_msk
 
 def open_shift(
     repo: SQLiteRepository,
@@ -25,7 +26,7 @@ def open_shift(
     screenshot_id: str | None = None,
     now: datetime | None = None,
 ) -> tuple[Shift, Shift | None]:
-    now = now or datetime.utcnow()
+    now = now or now_msk()
 
     # 1. Ищем открытую смену на этом аккаунте
     old = repo.find_open_shift(group_id, account_id)
@@ -83,7 +84,7 @@ def close_shift(
     open_shift_obj.end_subs_net = end_subs_net
     open_shift_obj.end_refs_net = end_refs_net
     open_shift_obj.end_streams_net = end_streams_net
-    open_shift_obj.end_at = now or datetime.utcnow()
+    open_shift_obj.end_at = now or now_msk()
     open_shift_obj.end_screenshot_id = screenshot_id
     open_shift_obj.status = ShiftStatus.CLOSED
     repo.update_shift(open_shift_obj)

@@ -14,6 +14,7 @@ from app.models import ShiftStatus
 from app.repository_sqlite import SQLiteRepository
 from app.repository_groups import GroupsRepository
 from app.services.shifts import calc_own
+from app.config import now_msk
 
 router = Router(name="period")
 
@@ -30,19 +31,19 @@ def _percent_for(shift, group_percent: int) -> int:
 
 
 def _day_bounds() -> tuple[datetime, datetime]:
-    now = datetime.utcnow()
+    now = now_msk()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     return start, now
 
 
 def _month_bounds() -> tuple[datetime, datetime]:
-    now = datetime.utcnow()
+    now = now_msk()
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     return start, now
 
 
 def _half_month_bounds() -> tuple[datetime, datetime]:
-    now = datetime.utcnow()
+    now = now_msk()
     if now.day <= 15:
         start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         end = now.replace(day=15, hour=23, minute=59, second=59, microsecond=0)
@@ -170,7 +171,7 @@ async def custom_dates(
     is_tl = bool(groups_repo.groups_for_admin(user_id))
 
     if not (is_sa or is_tl):
-        now = datetime.utcnow()
+        now = now_msk()
         month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         last_day = monthrange(now.year, now.month)[1]
         month_end = now.replace(day=last_day, hour=23, minute=59, second=59, microsecond=0)

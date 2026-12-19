@@ -22,6 +22,7 @@ from app.models import Shift, ShiftStatus, Group
 from app.repository_sqlite import SQLiteRepository
 from app.repository_groups import GroupsRepository
 from app.services.shifts import calc_own, calc_salary
+from app.config import now_msk
 
 from aiogram.enums import ChatType
 router = Router(name="admin")
@@ -176,7 +177,7 @@ async def fix_shift_data(
     shift.start_streams_net = start_streams
     shift.end_streams_net = end_streams
     shift.edited_by = msg.from_user.id
-    shift.edited_at = datetime.utcnow()
+    shift.edited_at = now_msk()
 
     repo.update_shift(shift)
 

@@ -91,7 +91,7 @@ def csv_for_employee(
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Группа", "Дата", "Аккаунт", "Касса", "-Долеты", "+Долеты", "Процент", "ЗП"])
+    writer.writerow(["Group", "Date", "Account", "Own", "-Dolet", "+Dolet", "Salary"])
 
     # Группируем долёты по дате (день)
     dolets_by_date: dict[str, tuple[Decimal, Decimal]] = {}
@@ -155,18 +155,45 @@ def csv_for_group(
     percent_default = group.percent if group else 20
 
     # Собираем долёты по группе
+        # Все approved долёты группы за период (по created_at)
+    # Собираем через dolets_for_user для всех сотрудников из смен
     employee_ids = set(s.employee_id for s in shifts)
-    dolets_by_emp: dict[int, list[Dolet]] = {}
+    # Также добавляем получателей долётов (могут не быть в shifts)
+    all_dolets: list[Dolet] = []
     for eid in employee_ids:
-        dolets_by_emp[eid] = [
-            d for d in repo.dolets_for_user(eid, group_id=group_id)
-            if d.status == DoletStatus.APPROVED
-            and date_from <= d.created_at <= date_to
-        ]
+        all_dolets.extend(repo.dolets_for_user(eid, group_id=group_id))
+    # Уникальные по id
+    seen_ids = set()
+    unique_dolets: list[Dolet] = []
+    for d in all_dolets:
+        if d.id not in seen_ids:
+            seen_ids.add(d.id)
+            unique_dolets.append(d)
+
+    # Только approved за период
+    approved_dolets = [
+        d for d in unique_dolets
+        if d.status == DoletStatus.APPROVED
+        and d.dolet_date is not None
+        and date_from <= d.dolet_date <= date_to
+    ]
+
+    # Группируем по from_shift_id и to_shift_id
+    minus_by_shift: dict[int, Decimal] = {}
+    plus_by_shift: dict[int, Decimal] = {}
+    for d in approved_dolets:
+        if d.from_shift_id is not None:
+            minus_by_shift[d.from_shift_id] = (
+                minus_by_shift.get(d.from_shift_id, Decimal("0")) + d.amount
+            )
+        if d.to_shift_id is not None:
+            plus_by_shift[d.to_shift_id] = (
+                plus_by_shift.get(d.to_shift_id, Decimal("0")) + d.amount
+            )
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Группа", "Сотрудник", "Дата", "Аккаунт", "Касса", "-Долеты", "+Долеты", "Процент", "ЗП"])
+    writer.writerow(["Group", "Username", "Date", "Account", "Open_net", "Close_net", "-Dolet", "+Dolet", "Percent", "Salary"])
 
     for s in shifts:
         account = groups_repo.get_account_by_id(s.account_id)
@@ -174,16 +201,8 @@ def csv_for_group(
         percent = _percent_for(s, percent_default)
 
         own = calc_own(s)
-        day_key = s.start_at.strftime("%Y-%m-%d")
-
-        plus, minus = Decimal("0"), Decimal("0")
-        for d in dolets_by_emp.get(s.employee_id, []):
-            if d.created_at.strftime("%Y-%m-%d") != day_key:
-                continue
-            if d.to_user_id == s.employee_id:
-                plus += d.amount
-            if d.from_user_id == s.employee_id:
-                minus += d.amount
+        plus = plus_by_shift.get(s.id, Decimal("0"))
+        minus = minus_by_shift.get(s.id, Decimal("0"))
 
         salary = (own - minus + plus) * Decimal(percent) / Decimal(100)
 
@@ -192,7 +211,8 @@ def csv_for_group(
             username,
             s.start_at.strftime("%d.%m.%Y"),
             account.name if account else "?",
-            f"{own:.2f}",
+            f"{s.start_net:.2f}",
+            f"{s.end_net:.2f}",
             f"{-minus:.2f}" if minus else "0.00",
             f"{plus:.2f}" if plus else "0.00",
             percent,
@@ -213,15 +233,18 @@ def csv_for_all(
 ) -> str:
     """
     CSV для супер-админа: все группы в одной таблице.
-    Колонки: Группа, Тимлид, Дата, Аккаунт, Касса, -Долеты, +Долеты, Процент, ЗП
-    Группировка по группам.
+    Заголовок: group, teamlead, username, date, account,
+            open_net, close_net, -dolet, +dolet, percent, salary
     """
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Группа", "Тимлид", "Дата", "Аккаунт", "Касса", "-Долеты", "+Долеты", "Процент", "ЗП"])
+    writer.writerow([
+        "Group", "Teamlead", "Username", "Date", "Account",
+        "Open_net", "Close_net", "-Dolet", "+Dolet", "Percent", "Salary",
+    ])
 
     for group in groups_repo.list_all():
-        # Тимлид(ы) группы — берём первого (или всех через запятую)
+        # Тимлид(ы) группы
         admins = groups_repo.list_group_admins(group.id)
         if admins:
             tl_names = []
@@ -232,59 +255,24 @@ def csv_for_all(
         else:
             teamlead = "—"
 
-        # Смены группы за период
-        all_shifts = repo.all_shifts()
-        shifts = [
-            s for s in all_shifts
-            if s.group_id == group.id
-            and date_from <= s.start_at <= date_to
-            and s.status != ShiftStatus.OPEN
-        ]
+        # Используем csv_for_group, чтобы не дублировать логику
+        part = csv_for_group(
+            repo, groups_repo,
+            group_id=group.id,
+            date_from=date_from, date_to=date_to,
+        )
 
-        if not shifts:
+        # Пропускаем заголовок (первая строка) и добавляем teamlead
+        lines = part.splitlines()
+        if len(lines) <= 1:
             continue
 
-        # Долёты по сотрудникам группы
-        employee_ids = set(s.employee_id for s in shifts)
-        dolets_by_emp: dict[int, list[Dolet]] = {}
-        for eid in employee_ids:
-            dolets_by_emp[eid] = [
-                d for d in repo.dolets_for_user(eid, group_id=group.id)
-                if d.status == DoletStatus.APPROVED
-                and date_from <= d.created_at <= date_to
-            ]
-
-        # Сортируем смены по дате (внутри группы)
-        shifts.sort(key=lambda s: s.start_at)
-
-        for s in shifts:
-            account = groups_repo.get_account_by_id(s.account_id)
-            percent = _percent_for(s, group.percent)
-
-            own = calc_own(s)
-            day_key = s.start_at.strftime("%Y-%m-%d")
-
-            plus, minus = Decimal("0"), Decimal("0")
-            for d in dolets_by_emp.get(s.employee_id, []):
-                if d.created_at.strftime("%Y-%m-%d") != day_key:
-                    continue
-                if d.to_user_id == s.employee_id:
-                    plus += d.amount
-                if d.from_user_id == s.employee_id:
-                    minus += d.amount
-
-            salary = (own - minus + plus) * Decimal(percent) / Decimal(100)
-
-            writer.writerow([
-                group.name or group.chat_id,
-                teamlead,
-                s.start_at.strftime("%d.%m.%Y"),
-                account.name if account else "?",
-                f"{own:.2f}",
-                f"{-minus:.2f}" if minus else "0.00",
-                f"{plus:.2f}" if plus else "0.00",
-                percent,
-                f"{salary:.2f}",
-            ])
+        reader = csv.reader(lines[1:])
+        for row in reader:
+            # row: group, username, date, account, open_net, close_net, -dolet, +dolet, percent, salary
+            if len(row) >= 10:
+                # Вставляем teamlead после group
+                new_row = [row[0], teamlead] + row[1:]
+                writer.writerow(new_row)
 
     return output.getvalue()

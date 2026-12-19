@@ -19,6 +19,7 @@ from aiogram.types import (
 from app.repository_groups import GroupsRepository
 from app.repository_sqlite import SQLiteRepository
 from app.services.reports import csv_for_employee, csv_for_group, csv_for_all
+from app.config import now_msk
 
 router = Router(name="export")
 
@@ -31,7 +32,7 @@ def _make_csv_file(content: str, filename: str) -> BufferedInputFile:
 
 
 def _month_bounds() -> tuple[datetime, datetime]:
-    now = datetime.utcnow()
+    now = now_msk()
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     return start, now
 
@@ -70,7 +71,7 @@ async def cmd_export(
         employee_id=user_id,
         date_from=start, date_to=end,
     )
-    filename = f"my_report_{datetime.utcnow():%Y%m}.csv"
+    filename = f"my_report_{now_msk():%Y%m}.csv"
     await msg.answer_document(_make_csv_file(csv_text, filename))
 
 
@@ -116,7 +117,7 @@ async def cb_export(
     # Все группы (только супер-админ)
     if prefix == "export_sa" and value == "all":
         csv_text = csv_for_all(repo, groups_repo, date_from=start, date_to=end)
-        filename = f"all_groups_{datetime.utcnow():%Y%m}.csv"
+        filename = f"all_groups_{now_msk():%Y%m}.csv"
         await cb.message.answer_document(_make_csv_file(csv_text, filename))
         await cb.answer("Файл отправлен.")
         return
@@ -132,6 +133,6 @@ async def cb_export(
         group_id=group_id,
         date_from=start, date_to=end,
     )
-    filename = f"{group.name or group.chat_id}_{datetime.utcnow():%Y%m}.csv"
+    filename = f"{group.name or group.chat_id}_{now_msk():%Y%m}.csv"
     await cb.message.answer_document(_make_csv_file(csv_text, filename))
     await cb.answer("Файл отправлен.")

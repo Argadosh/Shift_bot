@@ -26,6 +26,8 @@ def init_db() -> None:
             chat_id       INTEGER NOT NULL UNIQUE,
             name          TEXT    UNIQUE,            -- уникальное имя группы
             percent       INTEGER NOT NULL DEFAULT 20,
+            next_percent        INTEGER,
+            next_percent_date   TEXT,
             is_verified   INTEGER NOT NULL DEFAULT 0,
             rejected      INTEGER NOT NULL DEFAULT 0,
             verified_at   TEXT,
@@ -108,11 +110,15 @@ def init_db() -> None:
             from_user_id  INTEGER NOT NULL,
             to_user_id    INTEGER NOT NULL,
             amount        TEXT    NOT NULL,
+            target_shift_id INTEGER REFERENCES shifts(id),
             screenshot_id TEXT,
             status        TEXT    NOT NULL DEFAULT 'pending',
             approved_by   INTEGER,
             approved_at   TEXT,
-            created_at    TEXT NOT NULL
+            created_at    TEXT NOT NULL,
+            dolet_date    TEXT,                                    
+            from_shift_id INTEGER REFERENCES shifts(id),
+            to_shift_id   INTEGER REFERENCES shifts(id)
         );
 
         CREATE INDEX IF NOT EXISTS idx_dolets_to

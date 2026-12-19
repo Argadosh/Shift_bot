@@ -8,6 +8,8 @@ from datetime import datetime
 from decimal import Decimal
 from enum import Enum
 
+from app.config import now_msk
+
 
 class ShiftStatus(str, Enum):
     OPEN = "open"
@@ -30,6 +32,8 @@ class Group:
     id: int | None = None
     name: str | None = None          # "Команда 1", задаёт супер-админ
     percent: int = 20                # % сотруднику
+    next_percent: int | None = None
+    next_percent_date: datetime | None = None
     is_verified: bool = False
     rejected: bool = False 
     verified_at: datetime | None = None
@@ -43,7 +47,7 @@ class SuperAdmin:
     """
     user_id: int
     added_by: int | None = None      # None — первый из .env
-    added_at: datetime = field(default_factory=datetime.utcnow)
+    added_at: datetime = field(default_factory=now_msk)
     id: int | None = None
 
 @dataclass
@@ -121,9 +125,13 @@ class Dolet:
     to_user_id: int               # кому начисляется (кого тегнули)
     amount: Decimal
     screenshot_id: str | None
+    target_shift_id: int | None = None
 
     id: int | None = None
     status: DoletStatus = DoletStatus.PENDING
     approved_by: int | None = None
     approved_at: datetime | None = None
-    created_at: datetime = field(default_factory=datetime.utcnow)
+    dolet_date: datetime | None = None      # дата+время долёта (МСК)
+    from_shift_id: int | None = None
+    to_shift_id: int | None = None
+    created_at: datetime = field(default_factory=now_msk)

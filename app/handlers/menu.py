@@ -14,6 +14,7 @@ from app.keyboards.menu import (
     superadmins_submenu, reports_submenu, employee_reports_submenu,
 )
 from app.repository_groups import GroupsRepository
+from app.config import now_msk
 
 router = Router(name="menu")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
@@ -197,9 +198,10 @@ async def fsm_rename(
 @router.callback_query(F.data == "menu:groups_percent")
 async def cb_groups_percent(cb: CallbackQuery, state: FSMContext) -> None:
     await cb.message.edit_text(
-        "Введите: <code>имя_группы процент</code>\n"
-        "Например: <code>Команда1 25</code>\n\n"
-        "Процент — целое число от 0 до 100.",
+        "Введите: <code>имя_группы процент дата</code>\n"
+        "Например: <code>Команда1 25 20.12.2026</code>\n\n"
+        "Процент — целое число 0–100.\n"
+        "Дата — в формате ДД.ММ.ГГГГ (МСК). Процент применится с 00:00 этой даты.",
         reply_markup=None,
     )
     await state.set_state(GroupFSM.percent)
@@ -214,16 +216,16 @@ async def fsm_percent(
         await state.clear()
         return
 
-    parts = msg.text.strip().split(maxsplit=1)
-    if len(parts) != 2:
+    parts = msg.text.strip().split()
+    if len(parts) != 3:
         await msg.answer(
-            "❌ Нужно два аргумента: имя группы и процент.\n"
-            "Пример: <code>Команда1 25</code>",
+            "❌ Нужно три аргумента: имя, процент, дата.\n"
+            "Пример: <code>Команда1 25 20.12.2026</code>",
             reply_markup=cancel_kb(),
         )
         return
 
-    name, percent_str = parts[0].strip(), parts[1].strip()
+    name, percent_str, date_str = parts[0].strip(), parts[1].strip(), parts[2].strip()
 
     try:
         percent = int(percent_str)
@@ -235,15 +237,25 @@ async def fsm_percent(
         await msg.answer("❌ Процент от 0 до 100.", reply_markup=cancel_kb())
         return
 
+    try:
+        from datetime import datetime as _dt
+        date = _dt.strptime(date_str, "%d.%m.%Y")
+    except ValueError:
+        await msg.answer(
+            "❌ Неверный формат даты. Пример: <code>20.12.2026</code>",
+            reply_markup=cancel_kb(),
+        )
+        return
+
     group = groups_repo.get_by_name(name)
     if group is None:
         await msg.answer(f"❌ Группа «{name}» не найдена.", reply_markup=cancel_kb())
         return
 
-    groups_repo.set_percent(group.id, percent)
+    groups_repo.set_next_percent(group.id, percent, date)
     await state.clear()
     await msg.answer(
-        f"✅ Процент для «{group.name}» теперь {percent}%.",
+        f"✅ С {date:%d.%m.%Y} 00:00 (МСК) процент для «{group.name}» будет {percent}%.",
         reply_markup=groups_submenu(),
     )
 
@@ -503,7 +515,7 @@ from aiogram.types import (
 
 
 def _month_bounds() -> tuple[datetime, datetime]:
-    now = datetime.utcnow()
+    now = now_msk()
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0), now
 
 
@@ -519,7 +531,7 @@ async def cb_reports_all(
 
     start, end = _month_bounds()
     csv_text = csv_for_all(repo, groups_repo, date_from=start, date_to=end)
-    filename = f"all_groups_{datetime.utcnow():%Y%m}.csv"
+    filename = f"all_groups_{now_msk():%Y%m}.csv"
     await cb.message.answer_document(
         BufferedInputFile(csv_text.encode("utf-8"), filename=filename)
     )
@@ -585,7 +597,7 @@ async def cb_reports_group_export(
         group_id=group_id,
         date_from=start, date_to=end,
     )
-    filename = f"{group.name or group.chat_id}_{datetime.utcnow():%Y%m}.csv"
+    filename = f"{group.name or group.chat_id}_{now_msk():%Y%m}.csv"
     await cb.message.answer_document(
         BufferedInputFile(csv_text.encode("utf-8"), filename=filename)
     )
@@ -675,7 +687,7 @@ async def fsm_custom_period(
     is_tl = bool(groups_repo.groups_for_admin(user_id))
 
     if not (is_sa or is_tl):
-        now = datetime.utcnow()
+        now = now_msk()
         month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         last_day = monthrange(now.year, now.month)[1]
         month_end = now.replace(day=last_day, hour=23, minute=59, second=59, microsecond=0)
@@ -689,3 +701,213 @@ async def fsm_custom_period(
 
     await state.clear()
     await _render_period(msg, start, end, repo, groups_repo, "кастомный период")
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+
+@router.callback_query(F.data == "menu:pending")
+async def cb_pending(
+    cb: CallbackQuery,
+    repo: SQLiteRepository,
+    groups_repo: GroupsRepository,
+) -> None:
+    user_id = cb.from_user.id
+    is_sa = groups_repo.is_superadmin(user_id)
+    my_groups = groups_repo.groups_for_admin(user_id)
+
+    if is_sa:
+        groups = groups_repo.list_all()
+    elif my_groups:
+        groups = my_groups
+    else:
+        await cb.answer("Нет прав.", show_alert=True)
+        return
+
+    found = []
+    for g in groups:
+        pending = repo.pending_dolets_for_group(g.id)
+        for d in pending:
+            found.append((g, d))
+
+    if not found:
+        await cb.message.edit_text(
+            "✅ Нет висящих долётов.",
+            reply_markup=pending_back_kb(),
+        )
+        await cb.answer()
+        return
+
+    lines = ["⏳ <b>Висящие долёты:</b>\n"]
+    buttons = []
+
+    for g, d in found:
+        from_u = groups_repo.get_user(d.from_user_id)
+        to_u = groups_repo.get_user(d.to_user_id)
+        from_name = f"@{from_u.username}" if from_u and from_u.username else str(d.from_user_id)
+        to_name = f"@{to_u.username}" if to_u and to_u.username else str(d.to_user_id)
+
+        date_str = d.dolet_date.strftime("%d.%m.%Y %H:%M") if d.dolet_date else "—"
+
+        lines.append(
+            f"#{d.id} | {g.name} | {from_name} → {to_name} | "
+            f"${d.amount:,.2f} | {date_str}"
+        )
+        buttons.append([
+            InlineKeyboardButton(
+                text=f"✅ #{d.id} ({g.name})",
+                callback_data=f"approve_dolet:{d.id}",
+            ),
+            InlineKeyboardButton(
+                text=f"❌ #{d.id}",
+                callback_data=f"reject_dolet:{d.id}",
+            ),
+        ])
+
+    buttons.append([InlineKeyboardButton(text="⬅ Назад", callback_data="menu:main")])
+
+    await cb.message.edit_text(
+        "\n".join(lines),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+    )
+    await cb.answer()
+
+
+def pending_back_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="⬅ Назад", callback_data="menu:main"),
+    ]])
+
+from datetime import timedelta
+from decimal import Decimal
+from app.models import ShiftStatus
+from app.services.shifts import calc_own
+
+
+class FixShiftFSM(StatesGroup):
+    waiting_new_data = State()
+
+
+@router.callback_query(F.data == "menu:fix")
+async def cb_fix(
+    cb: CallbackQuery,
+    state: FSMContext,
+    repo: SQLiteRepository,
+    groups_repo: GroupsRepository,
+) -> None:
+    user_id = cb.from_user.id
+    is_sa = groups_repo.is_superadmin(user_id)
+    my_groups = groups_repo.groups_for_admin(user_id)
+
+    if not (is_sa or my_groups):
+        await cb.answer("Нет прав.", show_alert=True)
+        return
+
+    # Смены за последние 7 дней
+    since = now_msk() - timedelta(days=7)
+    all_shifts = repo.all_shifts()
+    shifts = [
+        s for s in all_shifts
+        if s.start_at >= since
+        and (is_sa or s.group_id in [g.id for g in my_groups])
+    ]
+
+    if not shifts:
+        await cb.message.edit_text(
+            "Нет смен за последние 7 дней.",
+            reply_markup=cancel_kb(),
+        )
+        await cb.answer()
+        return
+
+    shifts.sort(key=lambda s: s.start_at, reverse=True)
+
+    lines = ["📋 <b>Смены за последние 7 дней:</b>\n"]
+    for s in shifts:
+        group = groups_repo.get_by_id(s.group_id)
+        account = groups_repo.get_account_by_id(s.account_id)
+        user = groups_repo.get_user(s.employee_id)
+        uname = f"@{user.username}" if user and user.username else str(s.employee_id)
+        status = "🟢" if s.status == ShiftStatus.OPEN else "⚪"
+        lines.append(
+            f"{status} #{s.id} | {s.start_at:%d.%m %H:%M} | "
+            f"{group.name if group else '?'} | "
+            f"{account.name if account else '?'} | {uname}"
+        )
+
+    lines.append(
+        "\nВведите 9 значений:\n"
+        "<code>ID Касса при открытии Касса при закрытии Сумма от подписок при открытии Сумма от подписок при закрытии "
+        "Доход от рефералов при открытии Доход от рефералов при закрытии Доход от стримов при открытии Доход от стримов при закрытии</code>\n"
+        "Например: <code>5 200.00 343.80 2.80 3.80 0 0 0 0</code>"
+    )
+
+    await cb.message.edit_text("\n".join(lines), reply_markup=cancel_kb())
+    await state.set_state(FixShiftFSM.waiting_data)
+    await cb.answer()
+
+def fix_back_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="⬅ Назад", callback_data="menu:main"),
+    ]])
+
+@router.message(FixShiftFSM.waiting_data, F.text)
+async def fsm_fix_shift_data(
+    msg: Message,
+    state: FSMContext,
+    repo: SQLiteRepository,
+    groups_repo: GroupsRepository,
+) -> None:
+    user_id = msg.from_user.id
+    is_sa = groups_repo.is_superadmin(user_id)
+    my_groups = groups_repo.groups_for_admin(user_id)
+
+    parts = msg.text.strip().split()
+    if len(parts) != 9:
+        await msg.answer(
+            "❌ Нужно 9 значений: <code>Касса при открытии Касса при закрытии Подписчики при открытии Подписчики при закрытии "
+                "Рефералы при открытии Рефералы при закрытии Стримы при открытии Стримы при закрытии</code>\n"
+            "Пример: <code>5 200.00 343.80 2.80 3.80 0 0 0 0</code>",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    try:
+        shift_id = int(parts[0])
+        vals = [Decimal(p.replace(",", ".")) for p in parts[1:]]
+    except Exception:
+        await msg.answer(
+            "❌ Не удалось распарсить. Пример: <code>5 200.00 343.80 2.80 3.80 0 0 0 0</code>",
+            reply_markup=cancel_kb(),
+        )
+        return
+
+    shift = repo.get_shift(shift_id)
+    if shift is None:
+        await msg.answer(f"❌ Смена #{shift_id} не найдена.", reply_markup=cancel_kb())
+        return
+
+    if not is_sa and shift.group_id not in [g.id for g in my_groups]:
+        await msg.answer("❌ Нет прав на эту смену.", reply_markup=cancel_kb())
+        return
+
+    start_net, end_net, start_subs, end_subs, start_refs, end_refs, start_streams, end_streams = vals
+
+    shift.start_net = start_net
+    shift.end_net = end_net
+    shift.start_subs_net = start_subs
+    shift.end_subs_net = end_subs
+    shift.start_refs_net = start_refs
+    shift.end_refs_net = end_refs
+    shift.start_streams_net = start_streams
+    shift.end_streams_net = end_streams
+    shift.edited_by = msg.from_user.id
+    shift.edited_at = now_msk()
+
+    repo.update_shift(shift)
+    await state.clear()
+
+    own = calc_own(shift)
+    await msg.answer(
+        f"✅ Смена #{shift.id} обновлена.\nКасса: ${own:,.2f}",
+        reply_markup=main_menu(is_sa, bool(my_groups)),
+    )
