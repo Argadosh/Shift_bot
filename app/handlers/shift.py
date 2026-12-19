@@ -150,6 +150,7 @@ async def on_shift_photo(
                 shift,
                 account.name if account else "?",
                 groups_repo,
+                repo,
                 group.percent,
             )
             await msg.reply(report)
@@ -263,6 +264,7 @@ async def manual_end_data(
         shift,
         account.name if account else "?",
         groups_repo,
+        repo,
         group.percent,
     )
     await msg.reply(report)

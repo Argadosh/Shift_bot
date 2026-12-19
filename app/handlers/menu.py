@@ -105,7 +105,7 @@ async def cb_groups_list(cb: CallbackQuery, groups_repo: GroupsRepository) -> No
         await cb.answer("Нет прав.", show_alert=True)
         return
 
-    groups = groups_repo.list_all()
+    groups = [g for g in groups_repo.list_all() if not g.rejected]
     if not groups:
         await cb.message.edit_text("Групп нет.", reply_markup=groups_submenu())
         await cb.answer()
@@ -521,17 +521,56 @@ def _month_bounds() -> tuple[datetime, datetime]:
 
 # ---------------------------------------------------------------- отчёты: супер-админ / тимлид
 
+import csv
+import io
+from config import utc_msk
+
 @router.callback_query(F.data == "menu:reports_all")
 async def cb_reports_all(
-    cb: CallbackQuery, groups_repo: GroupsRepository, repo: SQLiteRepository,
+    cb: CallbackQuery,
+    groups_repo: GroupsRepository,
+    repo: SQLiteRepository,
 ) -> None:
-    if not groups_repo.is_superadmin(cb.from_user.id):
+    user_id = cb.from_user.id
+    is_sa = groups_repo.is_superadmin(user_id)
+    is_tl = groups_repo.groups_for_admin(user_id)
+
+    if not (is_sa or is_tl):
         await cb.answer("Нет прав.", show_alert=True)
         return
 
     start, end = _month_bounds()
-    csv_text = csv_for_all(repo, groups_repo, date_from=start, date_to=end)
-    filename = f"all_groups_{now_msk():%Y%m}.csv"
+
+    if is_sa:
+        csv_text = csv_for_all(repo, groups_repo, date_from=start, date_to=end)
+        filename = f"all_groups_{utc_msk():%Y%m}.csv"
+    else:
+        # Тимлид — только свои группы, объединяем в один CSV
+        parts = []
+        for g in is_tl:
+            part = csv_for_group(
+                repo, groups_repo,
+                group_id=g.id,
+                date_from=start, date_to=end,
+            )
+            lines = part.splitlines()
+            if len(lines) > 1:
+                parts.append(lines)
+
+        if not parts:
+            await cb.answer("Нет данных.", show_alert=True)
+            return
+
+        # Заголовок от первой группы + строки от всех
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(parts[0][0])
+        for lines in parts:
+            for line in lines[1:]:
+                writer.writerow(next(csv.reader([line])))
+        csv_text = output.getvalue()
+        filename = f"my_groups_{now_msk():%Y%m}.csv"
+
     await cb.message.answer_document(
         BufferedInputFile(csv_text.encode("utf-8"), filename=filename)
     )
@@ -864,7 +903,7 @@ async def fsm_fix_shift_data(
     parts = msg.text.strip().split()
     if len(parts) != 9:
         await msg.answer(
-            "❌ Нужно 9 значений: <code>Касса при открытии Касса при закрытии Подписчики при открытии Подписчики при закрытии "
+            "❌ Нужно 9 значений: <code>Нетто при открытии Нетто при закрытии Подписчики при открытии Подписчики при закрытии "
                 "Рефералы при открытии Рефералы при закрытии Стримы при открытии Стримы при закрытии</code>\n"
             "Пример: <code>5 200.00 343.80 2.80 3.80 0 0 0 0</code>",
             reply_markup=cancel_kb(),
@@ -908,6 +947,6 @@ async def fsm_fix_shift_data(
 
     own = calc_own(shift)
     await msg.answer(
-        f"✅ Смена #{shift.id} обновлена.\nКасса: ${own:,.2f}",
+        f"✅ Смена #{shift.id} обновлена.",
         reply_markup=main_menu(is_sa, bool(my_groups)),
     )

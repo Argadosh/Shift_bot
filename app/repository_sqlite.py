@@ -149,11 +149,16 @@ class SQLiteRepository:
         with connect() as conn:
             conn.execute(
                 """UPDATE shifts SET
-                    end_net = ?, end_subs_net = ?, end_refs_net = ?, end_streams_net = ?,
-                    end_at = ?, end_screenshot_id = ?,
-                    status = ?, percent_used = ?, is_manual = ?, edited_by = ?, edited_at = ?
+                        start_net = ?, start_subs_net = ?, start_refs_net = ?, start_streams_net = ?,
+                        end_net = ?, end_subs_net = ?, end_refs_net = ?, end_streams_net = ?,
+                        end_at = ?, end_screenshot_id = ?,
+                        status = ?, percent_used = ?, is_manual = ?, edited_by = ?, edited_at = ?
                     WHERE id = ?""",
                 (
+                    _dec_to_str(shift.start_net),
+                    _dec_to_str(shift.start_subs_net),
+                    _dec_to_str(shift.start_refs_net),
+                    _dec_to_str(shift.start_streams_net),
                     _dec_to_str(shift.end_net),
                     _dec_to_str(shift.end_subs_net),
                     _dec_to_str(shift.end_refs_net),
@@ -273,5 +278,16 @@ class SQLiteRepository:
                     WHERE group_id = ? AND status = 'pending'
                     ORDER BY id""",
                 (group_id,),
+            ).fetchall()
+        return [_row_to_dolet(r) for r in rows]
+
+    def dolets_for_shift(self, shift_id: int) -> list[Dolet]:
+        """Все долёты, где from_shift_id == shift_id или to_shift_id == shift_id."""
+        with connect() as conn:
+            rows = conn.execute(
+                """SELECT * FROM dolets
+                    WHERE from_shift_id = ? OR to_shift_id = ?
+                    ORDER BY id""",
+                (shift_id, shift_id),
             ).fetchall()
         return [_row_to_dolet(r) for r in rows]

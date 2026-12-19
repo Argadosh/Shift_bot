@@ -79,6 +79,28 @@ async def _render_period(
         day_key = s.start_at.strftime("%d.%m.%Y")
         by_group.setdefault(s.group_id, {}).setdefault(day_key, []).append(s)
 
+        # Долёты сотрудника за период (approved)
+    from app.models import DoletStatus
+    all_dolets = repo.dolets_for_user(user_id)
+    approved_dolets = [
+        d for d in all_dolets
+        if d.status == DoletStatus.APPROVED
+        and d.dolet_date is not None
+        and start <= d.dolet_date <= end
+    ]
+
+    dolets_out_by_shift: dict[int, Decimal] = {}
+    dolets_in_by_shift: dict[int, Decimal] = {}
+    for d in approved_dolets:
+        if d.from_shift_id is not None:
+            dolets_out_by_shift[d.from_shift_id] = (
+                dolets_out_by_shift.get(d.from_shift_id, Decimal("0")) + d.amount
+            )
+        if d.to_shift_id is not None:
+            dolets_in_by_shift[d.to_shift_id] = (
+                dolets_in_by_shift.get(d.to_shift_id, Decimal("0")) + d.amount
+            )
+
     lines = [f"Период: {start:%d.%m.%Y} — {end:%d.%m.%Y}", ""]
     grand_total = Decimal("0")
 
@@ -96,12 +118,23 @@ async def _render_period(
                 percent = _percent_for(s, group.percent)
 
                 own = calc_own(s)
-                salary = (own * Decimal(percent) / Decimal(100)).quantize(Decimal("0.01"))
+                dolet_out = dolets_out_by_shift.get(s.id, Decimal("0"))
+                dolet_in = dolets_in_by_shift.get(s.id, Decimal("0"))
+
+                base = own - dolet_out + dolet_in
+                salary = (base * Decimal(percent) / Decimal(100)).quantize(Decimal("0.01"))
                 grand_total += salary
 
                 lines.append(
-                    f"  Аккаунт: {account.name if account else '?'}: "
-                    f"Касса {_fmt_money(own)} — Твои {percent}% = {_fmt_money(salary)}"
+                    f"Аккаунт {account.name if account else '?'} "
+                    f"Доход за смену: {_fmt_money(own)}"
+                )
+                if dolet_out:
+                    lines.append(f"  Чужие долёты: −{_fmt_money(dolet_out)}")
+                if dolet_in:
+                    lines.append(f"  Твои долёты: +{_fmt_money(dolet_in)}")
+                lines.append(
+                    f"  Твои {percent}% = {_fmt_money(salary)}"
                 )
             lines.append("")
 

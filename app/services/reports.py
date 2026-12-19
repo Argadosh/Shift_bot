@@ -44,6 +44,7 @@ def render_shift_report(
     shift: Shift,
     account_name: str,
     groups_repo: GroupsRepository,
+    repo: SQLiteRepository,
     group_percent: int,
 ) -> str:
     if shift.end_net is None:
@@ -53,6 +54,12 @@ def render_shift_report(
     date_str = shift.start_at.strftime("%d.%m.%Y")
     username = _username_for(groups_repo, shift.employee_id)
 
+    all_dolets = repo.dolets_for_shift(shift.id)
+    dolet_out = sum(
+        (d.amount for d in all_dolets if d.status == DoletStatus.APPROVED and d.from_shift_id == shift.id),
+        Decimal("0"),
+    )
+
     lines = [
         f"📅 {date_str}",
         f"👤 {username}",
@@ -60,6 +67,9 @@ def render_shift_report(
         f"НЕТТО: {_fmt_money(shift.end_net)}",
         f"Касса при закрытии смены: {_fmt_money(own)}",
     ]
+    if dolet_out:
+        lines.append(f"Чужие продажи: {_fmt_money(dolet_out)}")
+        
     return "\n".join(lines)
 
 
