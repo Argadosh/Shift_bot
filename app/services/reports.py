@@ -261,7 +261,7 @@ def csv_for_all(
             # row: group, username, date, account, open_net, close_net, -dolet, +dolet, percent, salary
             if len(row) >= 11:
                 # Вставляем teamlead после group
-                new_row = [row[1], teamlead] + row[1:]
+                new_row = [row[0], row[1], teamlead] + row[2:]
                 writer.writerow(new_row)
 
     return output.getvalue()
