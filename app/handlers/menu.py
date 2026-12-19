@@ -523,7 +523,7 @@ def _month_bounds() -> tuple[datetime, datetime]:
 
 import csv
 import io
-from config import utc_msk
+from config import now_msk
 
 @router.callback_query(F.data == "menu:reports_all")
 async def cb_reports_all(
@@ -543,7 +543,7 @@ async def cb_reports_all(
 
     if is_sa:
         csv_text = csv_for_all(repo, groups_repo, date_from=start, date_to=end)
-        filename = f"all_groups_{utc_msk():%Y%m}.csv"
+        filename = f"all_groups_{now_msk():%Y%m}.csv"
     else:
         # Тимлид — только свои группы, объединяем в один CSV
         parts = []
