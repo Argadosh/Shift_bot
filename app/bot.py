@@ -33,11 +33,18 @@ async def main() -> None:
     )
     dp = Dispatcher()
 
-    # Middleware
+    groups_repo = GroupsRepository()
+    shift_repo = SQLiteRepository()
+
+    # Первый супер-админ из .env
+    if SUPERADMIN_ID:
+        groups_repo.add_superadmin(SUPERADMIN_ID, added_by=None)
+
+    # 2. Middleware — ПОТОМ (используют groups_repo)
     dp.message.middleware(UserMiddleware(groups_repo))
     dp.message.middleware(GroupVerifyMiddleware(groups_repo))
 
-    # Репозитории в data
+    # 3. Репозитории в data
     dp["groups_repo"] = groups_repo
     dp["repo"] = shift_repo
 
@@ -48,13 +55,6 @@ async def main() -> None:
     dp.include_router(period.router)
     dp.include_router(group_verify.router)
     dp.include_router(superadmin.router)
-
-    groups_repo = GroupsRepository()
-    shift_repo = SQLiteRepository()
-
-    # Первый супер-админ из .env
-    if SUPERADMIN_ID:
-        groups_repo.add_superadmin(SUPERADMIN_ID, added_by=None)
 
     logging.info("Бот запущен. Ctrl+C для остановки.")
     try:
