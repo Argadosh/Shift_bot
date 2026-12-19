@@ -523,7 +523,7 @@ def _month_bounds() -> tuple[datetime, datetime]:
 
 import csv
 import io
-from config import now_msk
+from app.config import now_msk
 
 @router.callback_query(F.data == "menu:reports_all")
 async def cb_reports_all(
