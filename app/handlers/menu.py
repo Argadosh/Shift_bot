@@ -784,7 +784,7 @@ from app.services.shifts import calc_own
 
 
 class FixShiftFSM(StatesGroup):
-    waiting_new_data = State()
+    waiting_data = State()
 
 
 @router.callback_query(F.data == "menu:fix")
