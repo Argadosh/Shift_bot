@@ -68,12 +68,7 @@ async def on_shift_photo(
         stats = await ocr_extract(tmp_path)
 
         if stats is None or stats.get("warnings"):
-            if stats and stats.get("raw"):
-                raw = stats["raw"]
-                lines = ["🔍 <b>Что нашёл OCR:</b>"]
-                for i, val in enumerate(raw):
-                    lines.append(f"{i+1}. {val}")
-                await msg.reply("\n".join(lines))
+            print(f"[OCR raw] {stats['raw']}")
             # OCR не справился ИЛИ есть предупреждения → FSM
             await state.update_data(
                 account_id=account.id,
@@ -101,6 +96,7 @@ async def on_shift_photo(
 
         # OCR сработал
         if kind == "enter":
+            group = groups_repo.apply_next_percent_if_due(group.id, now_msk())
             try:
                 shift, auto_closed = open_shift(
                     repo,
