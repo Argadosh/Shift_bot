@@ -42,16 +42,23 @@ def _parse_numbers(image_path: Path) -> list[Decimal] | None:
     for (bbox, text, prob) in results:
         clean_text = text.strip()
 
+        print("Нашли: ", clean_text)
+        
         parts = clean_text.split(maxsplit=1)
         if len(parts) == 2:
             clean_text = parts[1]
+            print("После удаления правой части: ", clean_text)
 
         clean_text = clean_text.replace('o', '0').replace('O', '0')
+        print("После замены о на 0", clean_text)
         clean_text = re.sub(r'[^0-9$Ss]', '', clean_text)
+        print("После удаления всех ненужных символов", clean_text)
 
         if re.search(r'\d', clean_text):
             clean_text = clean_text[1:]
             clean_text = clean_text[:-2] + '.' + clean_text[-2:]
+
+            print("После добавления центов", clean_text)
 
             if len(clean_text) >= 3:
                 extracted.append(clean_text)
