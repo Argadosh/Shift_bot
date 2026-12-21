@@ -16,9 +16,60 @@ from pathlib import Path
 import cv2
 import easyocr
 import re
+import statistics
 
 _reader = easyocr.Reader(["en"], gpu=False)
 
+MERGE_GAP = 0.6
+
+def _merge_line_boxes(results) -> list[str]:
+    items = []
+    for bbox, text, _prob in results:
+        xs = [p[0] for p in bbox]
+        ys = [p[1] for p in bbox]
+        items.append({
+            "x0": min(xs), "x1": max(xs),
+            "yc": (min(ys) + max(ys)) / 2,
+            "h": max(ys) - min(ys),
+            "text": text.strip(),
+        })
+    if not items:
+        return []
+
+    med_h = statistics.median(i["h"] for i in items)
+
+    # 1) группируем по строкам
+    items.sort(key=lambda i: i["yc"])
+    lines: list[list[dict]] = []
+    for it in items:
+        if lines:
+            line_y = sum(i["yc"] for i in lines[-1]) / len(lines[-1])
+            if abs(it["yc"] - line_y) <= 0.5 * med_h:
+                lines[-1].append(it)
+                continue
+        lines.append([it])
+
+    # 2) внутри строки склеиваем соседей
+    merged: list[str] = []
+    for line in lines:
+        line.sort(key=lambda i: i["x0"])
+        cur = dict(line[0])
+        for nxt in line[1:]:
+            gap = nxt["x0"] - cur["x1"]
+            # законченную сумму (...XX.XX) ни с чем не склеиваем,
+            # иначе gross склеится с соседним net
+            complete = re.search(r"\.\d{2}\s*$", cur["text"]) is not None
+
+            if gap <= MERGE_GAP * med_h and not complete:
+                sep = "" if cur["text"].endswith((",", ".")) else " "
+                print(f"Склеили: {cur['text']!r} + {nxt['text']!r}")
+                cur["text"] = cur["text"] + sep + nxt["text"]
+                cur["x1"] = max(cur["x1"], nxt["x1"])
+            else:
+                merged.append(cur["text"])
+                cur = dict(nxt)
+        merged.append(cur["text"])
+    return merged
 
 def _parse_numbers(image_path: Path) -> list[Decimal] | None:
     img = cv2.imread(str(image_path))
@@ -39,7 +90,7 @@ def _parse_numbers(image_path: Path) -> list[Decimal] | None:
     results = _reader.readtext(sharpened, detail=1)
 
     extracted: list[str] = []
-    for (bbox, text, prob) in results:
+    for text in _merge_line_boxes(results):
         clean_text = text.strip()
 
         print("Нашли: ", clean_text)
