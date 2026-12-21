@@ -15,6 +15,7 @@ from app.keyboards.menu import (
 )
 from app.repository_groups import GroupsRepository
 from app.config import now_msk
+from app.services.notifications import notify_group_changes
 
 router = Router(name="menu")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
@@ -144,7 +145,7 @@ async def cb_groups_list(cb: CallbackQuery, groups_repo: GroupsRepository) -> No
                 names.append(f"@{u.username}" if u and u.username else str(a.user_id))
             tl = ", ".join(names)
         else:
-            tl = "—"
+            tl = "[Пусто]"
         lines.append(f"• <b>{g.name or g.chat_id}</b> — {tl} ({g.percent}%)")
 
     await cb.message.edit_text("\n".join(lines), reply_markup=groups_submenu())
@@ -214,6 +215,11 @@ async def fsm_rename(
         f"✅ Группа «{old_name}» переименована в «{new_name}».",
         reply_markup=groups_submenu(),
     )
+    await notify_group_changes(
+        bot, groups_repo, group,
+        f"Имя изменено: «{old_name}» → «{new_name}»",
+        msg.from_user.id,
+    )
 
 
 # ---------------------------------------------------------------- поменять процент
@@ -233,7 +239,7 @@ async def cb_groups_percent(cb: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(GroupFSM.percent, F.text)
 async def fsm_percent(
-    msg: Message, state: FSMContext, groups_repo: GroupsRepository,
+    msg: Message, state: FSMContext, groups_repo: GroupsRepository, bot: Bot
 ) -> None:
     if not groups_repo.is_superadmin(msg.from_user.id):
         await state.clear()
@@ -280,6 +286,11 @@ async def fsm_percent(
     await msg.answer(
         f"✅ С {date:%d.%m.%Y} 00:00 (МСК) процент для «{group.name}» будет {percent}%.",
         reply_markup=groups_submenu(),
+    )
+    await notify_group_changes(
+        bot, groups_repo, group,
+        f"Процент изменён на {percent}% с {date:%d.%m.%Y}",
+        msg.from_user.id,
     )
 
 # ---------------------------------------------------------------- тимлиды
@@ -332,7 +343,7 @@ async def cb_tl_add(cb: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(TeamleadFSM.add, F.text)
 async def fsm_tl_add(
-    msg: Message, state: FSMContext, groups_repo: GroupsRepository,
+    msg: Message, state: FSMContext, groups_repo: GroupsRepository, bot: Bot
 ) -> None:
     if not groups_repo.is_superadmin(msg.from_user.id):
         await state.clear()
@@ -370,6 +381,12 @@ async def fsm_tl_add(
         reply_markup=teamleads_submenu(),
     )
 
+    await notify_group_changes(
+        bot, groups_repo, group,
+        f"Тимлид назначен: @{username}",
+        msg.from_user.id,
+    )
+
 
 @router.callback_query(F.data == "menu:tl_remove")
 async def cb_tl_remove(cb: CallbackQuery, state: FSMContext) -> None:
@@ -384,7 +401,7 @@ async def cb_tl_remove(cb: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(TeamleadFSM.remove, F.text)
 async def fsm_tl_remove(
-    msg: Message, state: FSMContext, groups_repo: GroupsRepository,
+    msg: Message, state: FSMContext, groups_repo: GroupsRepository, bot: Bot
 ) -> None:
     if not groups_repo.is_superadmin(msg.from_user.id):
         await state.clear()
@@ -422,6 +439,12 @@ async def fsm_tl_remove(
             reply_markup=teamleads_submenu(),
         )
     await state.clear()
+
+    await notify_group_changes(
+        bot, groups_repo, group,
+        f"Тимлид снят: @{username}",
+        msg.from_user.id,
+    )
 
 
 # ---------------------------------------------------------------- супер-админы

@@ -15,6 +15,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from app.repository_groups import GroupsRepository
 from app.repository import ShiftError
+from app.services.notifications import notify_group_changes
 
 router = Router(name="superadmin")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
@@ -106,7 +107,12 @@ async def approve_percent(
     chat_id = data["chat_id"]
     name = data["name"]
 
-    groups_repo.approve(group_id, name, admin_tg_id=msg.from_user.id, percent=percent)
+    group = groups_repo.approve(group_id, name, admin_tg_id=msg.from_user.id, percent=percent)
+    await notify_group_changes(
+        bot, groups_repo, group,
+        f"Группа верифицирована: имя «{name}», процент {percent}%",
+        msg.from_user.id,
+    )
 
     await msg.answer(
         f"✅ Группа «{name}» верифицирована, процент {percent}%."
