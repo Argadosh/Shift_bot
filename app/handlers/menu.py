@@ -9,10 +9,7 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from app.keyboards.menu import (
-    main_menu, groups_submenu, teamleads_submenu,
-    superadmins_submenu, reports_submenu, employee_reports_submenu,
-)
+from app.keyboards.menu import *
 from app.repository_groups import GroupsRepository
 from app.config import now_msk
 from app.services.notifications import notify_group_changes
@@ -20,6 +17,32 @@ from app.services.notifications import notify_group_changes
 router = Router(name="menu")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
 router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
+
+_LAST_INLINE_MSG: dict[int, int] = {}
+
+
+async def _delete_last_inline(bot: Bot, user_id: int, chat_id: int) -> None:
+    """Удалить предыдущее inline-сообщение (если есть)."""
+    msg_id = _LAST_INLINE_MSG.pop(user_id, None)
+    if msg_id is not None:
+        try:
+            await bot.delete_message(chat_id, msg_id)
+        except Exception:
+            pass
+
+
+async def send_inline(
+    bot: Bot,
+    chat_id: int,
+    user_id: int,
+    text: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> Message:
+    """Удалить предыдущее inline-сообщение и отправить новое."""
+    await _delete_last_inline(bot, user_id, chat_id)
+    msg = await bot.send_message(chat_id, text, reply_markup=reply_markup)
+    _LAST_INLINE_MSG[user_id] = msg.message_id
+    return msg
 
 
 def _role(groups_repo: GroupsRepository, user_id: int) -> tuple[bool, bool]:
@@ -31,7 +54,44 @@ def _role(groups_repo: GroupsRepository, user_id: int) -> tuple[bool, bool]:
 @router.message(Command("start"))
 async def cmd_start_private(msg: Message, groups_repo: GroupsRepository) -> None:
     is_sa, is_tl = _role(groups_repo, msg.from_user.id)
-    await msg.answer("Выберите действие:", reply_markup=main_menu(is_sa, is_tl))
+    await msg.answer(
+        "Выберите действие:",
+        reply_markup=main_reply_menu(is_sa, is_tl),
+    )
+
+@router.message(F.text == "📊 Отчёт")
+async def reply_employee_report(msg: Message) -> None:
+    await msg.answer("Отчёт: (в разработке)")
+
+
+@router.message(F.text == "⏳ Висящие долёты")
+async def reply_pending(msg: Message) -> None:
+    await msg.answer("Висящие долёты: (в разработке)")
+
+
+@router.message(F.text == "✏️ Исправить смену")
+async def reply_fix(msg: Message) -> None:
+    await msg.answer("Исправить смену: (в разработке)")
+
+
+@router.message(F.text == "📊 Отчёты")
+async def reply_reports(msg: Message) -> None:
+    await msg.answer("Отчёты: (в разработке)")
+
+
+@router.message(F.text == "📋 Группы")
+async def reply_groups(msg: Message) -> None:
+    await msg.answer("Группы: (в разработке)")
+
+
+@router.message(F.text == "👔 Тимлиды")
+async def reply_teamleads(msg: Message) -> None:
+    await msg.answer("Тимлиды: (в разработке)")
+
+
+@router.message(F.text == "👑 Супер-админы")
+async def reply_superadmins(msg: Message) -> None:
+    await msg.answer("Супер-админы: (в разработке)")
 
 
 @router.callback_query(F.data == "menu:main")

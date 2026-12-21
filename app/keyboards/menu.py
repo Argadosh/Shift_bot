@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
 
 
 def _grid(buttons: list[InlineKeyboardButton], cols: int = 2) -> list[list[InlineKeyboardButton]]:
@@ -11,6 +12,26 @@ def _grid(buttons: list[InlineKeyboardButton], cols: int = 2) -> list[list[Inlin
     for i in range(0, len(buttons), cols):
         rows.append(buttons[i:i + cols])
     return rows
+
+def main_reply_menu(is_sa: bool, is_tl: bool) -> ReplyKeyboardMarkup:
+    if is_sa:
+        buttons = [
+            [KeyboardButton(text="📋 Группы")],
+            [KeyboardButton(text="👔 Тимлиды")],
+            [KeyboardButton(text="👑 Супер-админы")],
+            [KeyboardButton(text="📊 Отчёты")],
+        ]
+    elif is_tl:
+        buttons = [
+            [KeyboardButton(text="⏳ Висящие долёты")],
+            [KeyboardButton(text="✏️ Исправить смену")],
+            [KeyboardButton(text="📊 Отчёты")],
+        ]
+    else:
+        buttons = [
+            [KeyboardButton(text="📊 Отчёт")],
+        ]
+    return ReplyKeyboardMarkup(keyboard=buttons, resize_keyboard=True)
 
 def main_menu(is_sa: bool, is_tl: bool) -> InlineKeyboardMarkup:
     if is_sa:
