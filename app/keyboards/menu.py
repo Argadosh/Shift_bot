@@ -172,14 +172,14 @@ def superadmin_reports_submenu() -> InlineKeyboardMarkup:
 
 # ---------------------------------------------------------------- списки для супер-админов
 
-def sa_groups_list_kb(items: list[tuple[int, str]], page: int = 0, prefix: str = "menu:sa_group") -> InlineKeyboardMarkup:
+def sa_groups_list_kb(items: list[tuple[int, str]], page: int = 0) -> InlineKeyboardMarkup:
     slice_, total_pages, has_prev, has_next = paginate(items, page)
     buttons = [
-        [InlineKeyboardButton(text=label, callback_data=f"{prefix}:{gid}")]
+        [InlineKeyboardButton(text=label, callback_data=f"menu:sa_group:{gid}")]
         for gid, label in slice_
     ]
     if total_pages > 1:
-        buttons.append(pagination_row(prefix, page, total_pages, has_prev, has_next))
+        buttons.append(pagination_row("menu:sa_groups", page, total_pages, has_prev, has_next))
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 

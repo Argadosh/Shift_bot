@@ -17,6 +17,7 @@ from app.config import TELEGRAM_TOKEN, SUPERADMIN_ID
 from app.db import init_db
 from app.middlewares.group_verify import GroupVerifyMiddleware
 from app.middlewares.user import UserMiddleware
+from app.middlewares.reply_fsm import ReplyFSMMiddleware
 from app.repository_groups import GroupsRepository
 from app.repository_sqlite import SQLiteRepository
 from app.handlers import group_verify, superadmin, shift, dolet, help as help_handler, period, menu
@@ -41,6 +42,7 @@ async def main() -> None:
         groups_repo.add_superadmin(SUPERADMIN_ID, added_by=None)
 
     # 2. Middleware — ПОТОМ (используют groups_repo)
+    dp.message.middleware(ReplyFSMMiddleware())
     dp.message.middleware(UserMiddleware(groups_repo))
     dp.message.middleware(GroupVerifyMiddleware(groups_repo))
 

@@ -57,7 +57,12 @@ async def cb_approve(
             pass
         return
 
-    await state.update_data(group_id=group_id, chat_id=group.chat_id)
+    await state.update_data(
+        group_id=group_id,
+        chat_id=group.chat_id,
+        prompt_chat_id=cb.message.chat.id,
+        prompt_msg_id=cb.message.message_id,
+    )
     await state.set_state(ApproveGroup.waiting_data)
     await cb.message.edit_text(
         f"Группа <code>{group.chat_id}</code>.\n"
@@ -68,56 +73,59 @@ async def cb_approve(
 
 @router.message(ApproveGroup.waiting_data, F.text)
 async def approve_data(
-    msg: Message, bot: Bot, state: FSMContext, groups_repo: GroupsRepository
+    msg: Message, bot: Bot, state: FSMContext, groups_repo: GroupsRepository,
 ) -> None:
+    # Удалить сообщение пользователя сразу
+    try:
+        await msg.delete()
+    except Exception:
+        pass
+
     if not _is_superadmin(groups_repo, msg.from_user.id):
         await state.clear()
         return
 
     parts = msg.text.strip().split()
     if len(parts) != 2:
-        await msg.answer(
-            "❌ Нужно два значения: <code>название процент</code>\n"
-            "Например: <code>Команда1 20</code>"
-        )
+        await state.clear()
         return
 
     name = parts[0].strip()
     try:
         percent = int(parts[1].strip())
     except ValueError:
-        await msg.answer("❌ Процент должен быть числом 0–100.")
+        await state.clear()
         return
 
-    if " " in name:
-        await msg.answer("❌ Имя группы не должно содержать пробелы.")
-        return
-    if not (0 <= percent <= 100):
-        await msg.answer("❌ Процент от 0 до 100.")
+    if " " in name or not (0 <= percent <= 100):
+        await state.clear()
         return
 
     existing = groups_repo.get_by_name(name)
     if existing:
-        await msg.answer(f"❌ Группа с именем «{name}» уже существует. Введите другое.")
+        await state.clear()
         return
 
     data = await state.get_data()
     await state.clear()
 
+    prompt_chat_id = data.get("prompt_chat_id")
+    prompt_msg_id = data.get("prompt_msg_id")
+    if prompt_chat_id and prompt_msg_id:
+        try:
+            await bot.delete_message(prompt_chat_id, prompt_msg_id)
+        except Exception:
+            pass
+
     group_id = data["group_id"]
     chat_id = data["chat_id"]
 
-    # Защита от гонки: перечитываем группу перед апрувом
     group = groups_repo.get_by_id(group_id)
-    if group is None:
-        await msg.answer("❌ Группа не найдена.")
-        return
-    if group.is_verified:
-        await msg.answer("❌ Группа уже верифицирована другим администратором.")
+    if group is None or group.is_verified:
         return
 
     group = groups_repo.approve(group_id, name, admin_tg_id=msg.from_user.id, percent=percent)
-    groups_repo.ensure_default_accounts(group_id)   # ← создаём free/vip
+    groups_repo.ensure_default_accounts(group_id)
 
     await notify_group_changes(
         bot, groups_repo, group,
@@ -125,7 +133,6 @@ async def approve_data(
         msg.from_user.id,
     )
 
-    await msg.answer(f"✅ Группа «{name}» верифицирована, процент {percent}%.")
     try:
         await bot.send_message(
             chat_id,
