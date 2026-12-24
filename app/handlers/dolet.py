@@ -292,7 +292,6 @@ async def cb_approve_dolet(
 
     await cb.message.edit_text(
         f"✅ Долёт на ${dolet.amount:,.2f} подтверждён "
-        f"(@{cb.from_user.username or cb.from_user.id})."
     )
     await cb.answer("Подтверждено.")
 
@@ -321,7 +320,6 @@ async def cb_reject_dolet(
 
     await cb.message.edit_text(
         f"❌ Долёт на ${dolet.amount:,.2f} отклонён "
-        f"(@{cb.from_user.username or cb.from_user.id})."
     )
     await cb.answer("Отклонено.")
 

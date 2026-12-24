@@ -18,7 +18,7 @@ from pathlib import Path
 from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message
+from aiogram.types import Message, CallbackQuery
 
 from app.models import Group
 from app.repository_sqlite import SQLiteRepository
@@ -28,14 +28,12 @@ from app.services.shifts import open_shift, close_shift
 from app.services.reports import render_shift_report
 from app.repository import ShiftError
 from app.config import now_msk
+from app.keyboards.menu import account_choice_kb
 
 router = Router(name="shift")
 
 
-CMD_RE = re.compile(
-    r"^/(?P<kind>enter|exit)\s+(?P<account>\S+)",
-    re.IGNORECASE,
-)
+CMD_RE = re.compile(r"^/(?P<kind>open|close)\s*$", re.IGNORECASE)
 
 
 class ManualEntry(StatesGroup):
@@ -52,12 +50,8 @@ async def on_shift_photo(
     groups_repo: GroupsRepository,
     group: Group,
 ) -> None:
-    print(f"DEBUG: caption={msg.caption!r}, photo={bool(msg.photo)}")
     m = CMD_RE.match(msg.caption)
-    kind = m["kind"].lower()
-    account_name = m["account"].strip().lower()
-
-    account = groups_repo.get_or_create_account(group.id, account_name)
+    kind = m["kind"].lower()  # 'open' или 'close'
 
     # Скачиваем фото
     with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
@@ -68,92 +62,144 @@ async def on_shift_photo(
         stats = await ocr_extract(tmp_path)
 
         if stats is None or stats.get("warnings"):
-            print(f"[OCR raw] {stats['raw']}")
-            # OCR не справился ИЛИ есть предупреждения → FSM
+            if stats and stats.get("raw"):
+                print(f"[OCR raw] {stats['raw']}")
             await state.update_data(
-                account_id=account.id,
                 kind=kind,
                 group_id=group.id,
                 employee_id=msg.from_user.id,
+                screenshot_id=msg.photo[-1].file_id,
             )
-            if kind == "enter":
+            if kind == "open":
                 await state.set_state(ManualEntry.waiting_start_data)
                 await msg.reply(
                     "❌ Не удалось распознать скрин (или сумма не сошлась).\n"
                     "Введите данные вручную в формате:\n"
-                    "<code>Команда Аккаунт НЕТТО подписки рефералы стримы</code>\n"
-                    "Например: <code>/enter model 100.00 1.00 0.00 0.00</code>"
+                    "<code>НЕТТО подписки рефералы стримы</code>\n"
+                    "Например: <code>204.80 2.80 0 0</code>"
                 )
             else:
                 await state.set_state(ManualEntry.waiting_end_data)
                 await msg.reply(
                     "❌ Не удалось распознать скрин (или сумма не сошлась).\n"
                     "Введите данные вручную в формате:\n"
-                    "<code>Команда Аккаунт НЕТТО подписки рефералы стримы</code>\n"
-                    "Например: <code>/exit model 100.00 1.00 0.00 0.00</code>"
+                    "<code>НЕТТО подписки рефералы стримы</code>\n"
+                    "Например: <code>343.80 3.80 0 0</code>"
                 )
             return
 
-        # OCR сработал
-        if kind == "enter":
-            group = groups_repo.apply_next_percent_if_due(group.id, now_msk())
-            try:
-                shift, auto_closed = open_shift(
-                    repo,
-                    group_id=group.id,
-                    account_id=account.id,
-                    employee_id=msg.from_user.id,
-                    start_net=stats["total_net"],
-                    start_subs_net=stats["subscriptions_net"],
-                    start_refs_net=stats.get("referrals_net", Decimal("0")),
-                    start_streams_net=stats.get("streams_net", Decimal("0")),
-                    percent=group.percent,
-                    screenshot_id=msg.photo[-1].file_id,
-                )
-            except ShiftError as e:
-                await msg.reply(f"❌ {e}")
-                return
+        # OCR ок — сохраняем в state и показываем кнопки
+        await state.update_data(
+            kind=kind,
+            group_id=group.id,
+            employee_id=msg.from_user.id,
+            screenshot_id=msg.photo[-1].file_id,
+            net=str(stats["total_net"]),
+            subs=str(stats["subscriptions_net"]),
+            refs=str(stats.get("referrals_net", Decimal("0"))),
+            streams=str(stats.get("streams_net", Decimal("0"))),
+        )
 
-            text = (
-                f"✅ Смена #{shift.id} на «{account.name}» открыта.\n"
-                f"НЕТТО: ${stats['total_net']:,.2f}\n"
-            )
-            if auto_closed:
-                text += (
-                    f"\n\n⚠️ Автоматически закрыта смена "
-                    f"#{auto_closed.id} (сотрудник {auto_closed.employee_id})."
-                )
-            await msg.reply(text)
-
-        else:  # exit
-            try:
-                shift = close_shift(
-                    repo,
-                    group_id=group.id,
-                    account_id=account.id,
-                    employee_id=msg.from_user.id,
-                    end_net=stats["total_net"],
-                    end_subs_net=stats["subscriptions_net"],
-                    end_refs_net=stats.get("referrals_net", Decimal("0")),
-                    end_streams_net=stats.get("streams_net", Decimal("0")),
-                    screenshot_id=msg.photo[-1].file_id,
-                )
-            except ShiftError as e:
-                await msg.reply(f"❌ {e}")
-                return
-
-            report = render_shift_report(
-                shift,
-                account.name if account else "?",
-                groups_repo,
-                repo,
-                group.percent,
-            )
-            await msg.reply(report)
+        await msg.reply(
+            f"Выберите аккаунт для {'открытия' if kind == 'open' else 'закрытия'} смены:",
+            reply_markup=account_choice_kb(kind),
+        )
 
     finally:
         tmp_path.unlink(missing_ok=True)
 
+
+@router.callback_query(F.data.startswith("shift_acc:"))
+async def cb_shift_acc(
+    cb: CallbackQuery,
+    bot: Bot,
+    state: FSMContext,
+    repo: SQLiteRepository,
+    groups_repo: GroupsRepository,
+) -> None:
+    parts = cb.data.split(":")
+    kind = parts[1]
+    acc_name = parts[2]
+
+    st = await state.get_data()
+    await state.clear()
+
+    group_id = st["group_id"]
+    employee_id = st["employee_id"]
+    screenshot_id = st.get("screenshot_id")
+    net = Decimal(st["net"])
+    subs = Decimal(st["subs"])
+    refs = Decimal(st["refs"])
+    streams = Decimal(st["streams"])
+
+    account = groups_repo.get_account(group_id, acc_name)
+    if account is None:
+        await cb.answer(f"Аккаунт «{acc_name}» не найден.", show_alert=True)
+        return
+
+    # Удаляем кнопки
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+
+    group = groups_repo.get_by_id(group_id)
+
+    if kind == "open":
+        group = groups_repo.apply_next_percent_if_due(group_id, now_msk())
+        try:
+            shift, auto_closed = open_shift(
+                repo,
+                group_id=group_id,
+                account_id=account.id,
+                employee_id=employee_id,
+                start_net=net,
+                start_subs_net=subs,
+                start_refs_net=refs,
+                start_streams_net=streams,
+                percent=group.percent,
+                screenshot_id=screenshot_id,
+            )
+        except ShiftError as e:
+            await cb.message.answer(f"❌ {e}")
+            await cb.answer()
+            return
+
+        text = (
+            f"✅ Смена на «{account.name}» открыта.\n"
+            f"НЕТТО: ${net:,.2f}\n"
+        )
+        if auto_closed:
+            text += f"\n⚠️ Автоматически закрыта смена #{auto_closed.id}."
+        await cb.message.answer(text)
+    else:  # close
+        try:
+            shift = close_shift(
+                repo,
+                group_id=group_id,
+                account_id=account.id,
+                employee_id=employee_id,
+                end_net=net,
+                end_subs_net=subs,
+                end_refs_net=refs,
+                end_streams_net=streams,
+                screenshot_id=screenshot_id,
+            )
+        except ShiftError as e:
+            await cb.message.answer(f"❌ {e}")
+            await cb.answer()
+            return
+
+        report = render_shift_report(
+            shift,
+            account.name,
+            groups_repo,
+            repo,
+            group.percent,
+        )
+        await cb.message.answer(report)
+
+    await cb.answer()
 
 # ---------------------------------------------------------------- ручной ввод
 
@@ -176,98 +222,62 @@ async def _parse_manual_data(text: str) -> tuple[Decimal, Decimal, Decimal, Deci
 @router.message(ManualEntry.waiting_start_data, F.text)
 async def manual_start_data(
     msg: Message,
+    bot: Bot,
     state: FSMContext,
     repo: SQLiteRepository,
     groups_repo: GroupsRepository,
 ) -> None:
     data = await _parse_manual_data(msg.text)
     if data is None:
-        await msg.reply(
+        await msg.answer(
             "Нужно 4 числа через пробел: <code>НЕТТО подписки рефералы стримы</code>"
         )
         return
 
     net, subs, refs, streams = data
     st = await state.get_data()
-    await state.clear()
 
-    account = groups_repo.get_account_by_id(st["account_id"])
-    group = groups_repo.get_by_id(st["group_id"])
-    if group is None:
-        await msg.answer("❌ Группа не найдена.")
-        return
-    group = groups_repo.apply_next_percent_if_due(st["group_id"], now_msk())
-
-    try:
-        shift, auto_closed = open_shift(
-            repo,
-            group_id=st["group_id"],
-            account_id=st["account_id"],
-            employee_id=st["employee_id"],
-            start_net=net,
-            start_subs_net=subs,
-            start_refs_net=refs,
-            start_streams_net=streams,
-            percent=group.percent, 
-        )
-    except ShiftError as e:
-        await msg.reply(f"❌ {e}")
-        return
-
-    text = (
-        f"✅ Смена #{shift.id} на «{account.name}» открыта.\n"
-        f"НЕТТО: ${net:,.2f}\n"
-        f"Подписки: ${subs:,.2f}"
+    await state.update_data(
+        net=str(net),
+        subs=str(subs),
+        refs=str(refs),
+        streams=str(streams),
     )
-    if auto_closed:
-        text += f"\n\n⚠️ Автоматически закрыта смена #{auto_closed.id}."
-    await msg.reply(text)
+    await state.set_state(None)   # сбрасываем FSM (ждём callback)
+
+    await msg.answer(
+        "Выберите аккаунт для открытия смены:",
+        reply_markup=account_choice_kb("open"),
+    )
 
 
 @router.message(ManualEntry.waiting_end_data, F.text)
 async def manual_end_data(
     msg: Message,
+    bot: Bot,
     state: FSMContext,
     repo: SQLiteRepository,
     groups_repo: GroupsRepository,
 ) -> None:
     data = await _parse_manual_data(msg.text)
     if data is None:
-        await msg.reply(
+        await msg.answer(
             "Нужно 4 числа через пробел: <code>НЕТТО подписки рефералы стримы</code>"
         )
         return
 
     net, subs, refs, streams = data
     st = await state.get_data()
-    await state.clear()
 
-    account = groups_repo.get_account_by_id(st["account_id"])
-    group = groups_repo.get_by_id(st["group_id"])
-    if group is None:
-        await msg.answer("❌ Группа не найдена.")
-        return
-
-    try:
-        shift = close_shift(
-            repo,
-            group_id=st["group_id"],
-            account_id=st["account_id"],
-            employee_id=st["employee_id"],
-            end_net=net,
-            end_subs_net=subs,
-            end_refs_net=refs,
-            end_streams_net=streams,
-        )
-    except ShiftError as e:
-        await msg.reply(f"❌ {e}")
-        return
-
-    report = render_shift_report(
-        shift,
-        account.name if account else "?",
-        groups_repo,
-        repo,
-        group.percent,
+    await state.update_data(
+        net=str(net),
+        subs=str(subs),
+        refs=str(refs),
+        streams=str(streams),
     )
-    await msg.reply(report)
+    await state.set_state(None)
+
+    await msg.answer(
+        "Выберите аккаунт для закрытия смены:",
+        reply_markup=account_choice_kb("close"),
+    )

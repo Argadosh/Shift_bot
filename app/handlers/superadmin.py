@@ -28,9 +28,7 @@ def _is_superadmin(groups_repo: GroupsRepository, user_id: int) -> bool:
 # ---------------------------------------------------------------- FSM
 
 class ApproveGroup(StatesGroup):
-    waiting_name = State()
-    waiting_percent = State()
-
+    waiting_data = State()
 
 # ---------------------------------------------------------------- approve / reject
 
@@ -60,19 +58,42 @@ async def cb_approve(
         return
 
     await state.update_data(group_id=group_id, chat_id=group.chat_id)
-    await state.set_state(ApproveGroup.waiting_name)
+    await state.set_state(ApproveGroup.waiting_data)
     await cb.message.edit_text(
         f"Группа <code>{group.chat_id}</code>.\n"
-        f"Введите <b>название</b> для этой группы:"
+        f"Введите <b>название</b> и <b>процент</b> через пробел:\n"
+        f"Например: <code>Команда1 20</code>"
     )
     await cb.answer()
 
-@router.message(ApproveGroup.waiting_name, F.text)
-async def approve_name(msg: Message, state: FSMContext, groups_repo: GroupsRepository) -> None:
-    name = msg.text.strip()
+@router.message(ApproveGroup.waiting_data, F.text)
+async def approve_data(
+    msg: Message, bot: Bot, state: FSMContext, groups_repo: GroupsRepository
+) -> None:
+    if not _is_superadmin(groups_repo, msg.from_user.id):
+        await state.clear()
+        return
+
+    parts = msg.text.strip().split()
+    if len(parts) != 2:
+        await msg.answer(
+            "❌ Нужно два значения: <code>название процент</code>\n"
+            "Например: <code>Команда1 20</code>"
+        )
+        return
+
+    name = parts[0].strip()
+    try:
+        percent = int(parts[1].strip())
+    except ValueError:
+        await msg.answer("❌ Процент должен быть числом 0–100.")
+        return
 
     if " " in name:
-        await msg.answer("❌ Имя группы не должно содержать пробелы. Используйте, например: Команда1 или Команда_1")
+        await msg.answer("❌ Имя группы не должно содержать пробелы.")
+        return
+    if not (0 <= percent <= 100):
+        await msg.answer("❌ Процент от 0 до 100.")
         return
 
     existing = groups_repo.get_by_name(name)
@@ -80,43 +101,31 @@ async def approve_name(msg: Message, state: FSMContext, groups_repo: GroupsRepos
         await msg.answer(f"❌ Группа с именем «{name}» уже существует. Введите другое.")
         return
 
-    await state.update_data(name=name)
-    await state.set_state(ApproveGroup.waiting_percent)
-    await msg.answer(
-        f"Имя «{name}» принято. Введите <b>процент</b> (0–100):"
-    )
-
-@router.message(ApproveGroup.waiting_percent, F.text)
-async def approve_percent(
-    msg: Message, bot: Bot, state: FSMContext, groups_repo: GroupsRepository
-) -> None:
-    try:
-        percent = int(msg.text.strip())
-    except ValueError:
-        await msg.answer("Процент должен быть числом 0–100.")
-        return
-
-    if not (0 <= percent <= 100):
-        await msg.answer("Процент должен быть от 0 до 100.")
-        return
-
     data = await state.get_data()
     await state.clear()
 
     group_id = data["group_id"]
     chat_id = data["chat_id"]
-    name = data["name"]
+
+    # Защита от гонки: перечитываем группу перед апрувом
+    group = groups_repo.get_by_id(group_id)
+    if group is None:
+        await msg.answer("❌ Группа не найдена.")
+        return
+    if group.is_verified:
+        await msg.answer("❌ Группа уже верифицирована другим администратором.")
+        return
 
     group = groups_repo.approve(group_id, name, admin_tg_id=msg.from_user.id, percent=percent)
+    groups_repo.ensure_default_accounts(group_id)   # ← создаём free/vip
+
     await notify_group_changes(
         bot, groups_repo, group,
         f"Группа верифицирована: имя «{name}», процент {percent}%",
         msg.from_user.id,
     )
 
-    await msg.answer(
-        f"✅ Группа «{name}» верифицирована, процент {percent}%."
-    )
+    await msg.answer(f"✅ Группа «{name}» верифицирована, процент {percent}%.")
     try:
         await bot.send_message(
             chat_id,

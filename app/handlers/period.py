@@ -139,7 +139,16 @@ async def _render_period(
             lines.append("")
 
     lines.append(f"Зарплата за период: {_fmt_money(grand_total)}")
-    await msg.answer("\n".join(lines))
+
+    # Кнопка CSV под отчётом
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text="📊 Выгрузить в CSV",
+            callback_data=f"menu:emp_csv:{start:%d.%m.%Y}:{end:%d.%m.%Y}",
+        ),
+    ]])
+    await msg.answer("\n".join(lines), reply_markup=kb)
 
 
 @router.message(Command("day"))

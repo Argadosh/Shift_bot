@@ -206,6 +206,11 @@ class GroupsRepository:
             return self.get_by_id(group_id)
         return group
 
+    def ensure_default_accounts(self, group_id: int) -> None:
+        """Создать аккаунты free и vip, если их нет."""
+        for name in ("free", "vip"):
+            self.get_or_create_account(group_id, name)
+
     # ---------------------------------------------------------- accounts
 
     def get_account(self, group_id: int, name: str) -> Account | None:

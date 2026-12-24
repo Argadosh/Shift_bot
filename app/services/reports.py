@@ -118,7 +118,7 @@ def csv_for_employee(
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Group", "Date", "Account", "Own", "-Dolet", "+Dolet", "Percent" ,"Salary"])
+    writer.writerow(["Group", "Date", "Account", "Open_time", "Close_time", "Own", "-Dolet", "+Dolet", "Percent" ,"Salary"])
 
     for s in shifts:
         group = groups_repo.get_by_id(s.group_id)
@@ -134,6 +134,8 @@ def csv_for_employee(
             group.name if group else "?",
             s.start_at.strftime("%d.%m.%Y"),
             account.name if account else "?",
+            s.start_at.strftime("%H:%M"),
+            s.end_at.strftime("%H:%M") if s.end_at else "NO CLOSE",
             f"{own:.2f}",
             f"{-minus:.2f}" if minus else "0.00",
             f"{plus:.2f}" if plus else "0.00",
@@ -162,7 +164,7 @@ def csv_for_teamlead(
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
-        "ID_Shift", "Group", "Username", "Date", "Account",
+        "ID_Shift", "Group", "Username", "Date", "Account", "Open_time", "Close_time",
         "Open_net", "Close_net", "-Dolet", "+Dolet", "Percent", "Salary",
     ])
 
@@ -236,7 +238,7 @@ def csv_for_group(
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["ID_Shift", "Group", "Username", "Date", "Account",
+    writer.writerow(["ID_Shift", "Group", "Username", "Date", "Account", "Open_time", "Close_time",
                     "Open_net", "Close_net", "-Dolet", "+Dolet", "Percent", "Salary"])
 
     for s in shifts:
@@ -256,6 +258,8 @@ def csv_for_group(
             username,
             s.start_at.strftime("%d.%m.%Y"),
             account.name if account else "?",
+            s.start_at.strftime("%H:%M"),
+            s.end_at.strftime("%H:%M") if s.end_at else "NO CLOSE",
             f"{s.start_net:.2f}",
             f"{s.end_net:.2f}" if s.end_net is not None else "0.00",
             f"{-minus:.2f}" if minus else "0.00",
@@ -279,7 +283,7 @@ def csv_for_all(
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
-        "ID_Shift", "Group", "Teamlead", "Username", "Date", "Account",
+        "ID_Shift", "Group", "Teamlead", "Username", "Date", "Account", "Open_time", "Close_time",
         "Open_net", "Close_net", "-Dolet", "+Dolet", "Percent", "Salary",
     ])
 
@@ -292,7 +296,7 @@ def csv_for_all(
                 tl_names.append(f"@{u.username}" if u and u.username else str(a.user_id))
             teamlead = ", ".join(tl_names)
         else:
-            teamlead = "—"
+            teamlead = "[EMPTY]"
 
         # Используем csv_for_group, чтобы не дублировать логику
         part = csv_for_group(
