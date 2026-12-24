@@ -139,7 +139,7 @@ async def cb_shift_acc(
 
     # Удаляем кнопки
     try:
-        await cb.message.edit_reply_markup(reply_markup=None)
+        await cb.message.delete()
     except Exception:
         pass
 

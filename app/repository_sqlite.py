@@ -198,6 +198,16 @@ class SQLiteRepository:
                 ).fetchall()
         return [_row_to_shift(r) for r in rows]
 
+    def update_percent_used_for_group(self, group_id: int, percent: int, since: datetime) -> int:
+        """Обновить percent_used у всех смен группы с start_at >= since."""
+        with connect() as conn:
+            cur = conn.execute(
+                """UPDATE shifts SET percent_used = ?
+                WHERE group_id = ? AND start_at >= ?""",
+                (percent, group_id, since.isoformat()),
+            )
+            return cur.rowcount
+
     # ------------------------------------------------------- dolets
 
     def add_dolet(self, dolet: Dolet) -> Dolet:

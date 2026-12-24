@@ -15,6 +15,25 @@ def _grid(buttons: list[InlineKeyboardButton], cols: int = 2) -> list[list[Inlin
         rows.append(buttons[i:i + cols])
     return rows
 
+# ---------------------------------------------------------------- Пагинация списков
+
+def paginate(items: list, page: int, per_page: int = 5) -> tuple[list, int, bool, bool]:
+    total = len(items)
+    total_pages = max(1, (total + per_page - 1) // per_page)
+    page = max(0, min(page, total_pages - 1))
+    start = page * per_page
+    end = start + per_page
+    return items[start:end], total_pages, page > 0, page < total_pages - 1
+
+
+def pagination_row(prefix: str, page: int, total_pages: int, has_prev: bool, has_next: bool) -> list[InlineKeyboardButton]:
+    row = []
+    if has_prev:
+        row.append(InlineKeyboardButton(text="⬅", callback_data=f"{prefix}:page:{page - 1}"))
+    row.append(InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop"))
+    if has_next:
+        row.append(InlineKeyboardButton(text="➡", callback_data=f"{prefix}:page:{page + 1}"))
+    return row
 
 # ---------------------------------------------------------------- Reply-меню
 
@@ -215,25 +234,6 @@ def cancel_kb() -> InlineKeyboardMarkup:
 def back_button(target: str = "menu:main") -> InlineKeyboardButton:
     return InlineKeyboardButton(text="⬅ Назад", callback_data=target)
 
-# ---------------------------------------------------------------- Пагинация списков
-
-def paginate(items: list, page: int, per_page: int = 5) -> tuple[list, int, bool, bool]:
-    total = len(items)
-    total_pages = max(1, (total + per_page - 1) // per_page)
-    page = max(0, min(page, total_pages - 1))
-    start = page * per_page
-    end = start + per_page
-    return items[start:end], total_pages, page > 0, page < total_pages - 1
-
-
-def pagination_row(prefix: str, page: int, total_pages: int, has_prev: bool, has_next: bool) -> list[InlineKeyboardButton]:
-    row = []
-    if has_prev:
-        row.append(InlineKeyboardButton(text="⬅", callback_data=f"{prefix}:page:{page - 1}"))
-    row.append(InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop"))
-    if has_next:
-        row.append(InlineKeyboardButton(text="➡", callback_data=f"{prefix}:page:{page + 1}"))
-    return row
 
 def account_choice_kb(kind: str) -> InlineKeyboardMarkup:
     """kind: 'open' или 'close'. Кнопки free / vip в одной строке."""

@@ -794,7 +794,7 @@ async def cb_sa_group_percent(
 
 @router.message(SaGroupPercentFSM.waiting, F.text)
 async def fsm_sa_group_percent(
-    msg: Message, bot: Bot, state: FSMContext, groups_repo: GroupsRepository,
+    msg: Message, bot: Bot, state: FSMContext, groups_repo: GroupsRepository, repo: SQLiteRepository
 ) -> None:
     await _delete_user_message(msg)
     if not groups_repo.is_superadmin(msg.from_user.id):
@@ -825,11 +825,26 @@ async def fsm_sa_group_percent(
         await send_inline(bot, msg.chat.id, msg.from_user.id, "❌ Группа не найдена.")
         return
 
-    groups_repo.set_next_percent(group.id, percent, date)
-    await send_inline(
-        bot, msg.chat.id, msg.from_user.id,
-        f"✅ С {date:%d.%m.%Y} 00:00 (МСК) процент для «{group.name}» будет {percent}%.",
-    )
+    date_00 = date.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    if date_00 <= now_msk():
+        # Прошлое/сегодня — применяем сразу и пересчитываем смены с date_00
+        groups_repo.set_percent(group.id, percent)
+        groups_repo.clear_next_percent(group.id)
+        count = repo.update_percent_used_for_group(group.id, percent, date_00)
+        await send_inline(
+            bot, msg.chat.id, msg.from_user.id,
+            f"✅ Процент для «{group.name}» теперь {percent}%. "
+            f"Смены с {date_00:%d.%m.%Y} 00:00 были пересчитаны.",
+        )
+    else:
+        # Будущее — как раньше
+        groups_repo.set_next_percent(group.id, percent, date)
+        await send_inline(
+            bot, msg.chat.id, msg.from_user.id,
+            f"✅ С {date_00:%d.%m.%Y} 00:00 (МСК) процент для «{group.name}» будет {percent}%.",
+        )
+    
     await notify_group_changes(
         bot, groups_repo, group,
         f"Процент изменён на {percent}% с {date:%d.%m.%Y}",
@@ -1172,7 +1187,7 @@ async def cb_sa_reports_group(
     await send_inline(bot, cb.message.chat.id, cb.from_user.id, "Выберите группу для отчёта:", reply_markup=kb)
     await cb.answer()
 
-@router.callback_query(F.data.startswith("menu:sa_reports_group_kb:page:"))
+@router.callback_query(F.data.startswith("menu:sa_reports_group:page:"))
 async def cb_sa_reports_group_page(
     cb: CallbackQuery, bot: Bot, groups_repo: GroupsRepository,
 ) -> None:

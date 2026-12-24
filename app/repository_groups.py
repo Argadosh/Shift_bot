@@ -211,6 +211,13 @@ class GroupsRepository:
         for name in ("free", "vip"):
             self.get_or_create_account(group_id, name)
 
+    def clear_next_percent(self, group_id: int) -> None:
+        with connect() as conn:
+            conn.execute(
+                "UPDATE groups SET next_percent = NULL, next_percent_date = NULL WHERE id = ?",
+                (group_id,),
+            )
+
     # ---------------------------------------------------------- accounts
 
     def get_account(self, group_id: int, name: str) -> Account | None:
