@@ -210,7 +210,6 @@ async def _parse_manual_data(text: str) -> tuple[Decimal, Decimal, Decimal, Deci
     print(f"[_parse_manual_data] input={text!r}")
     if len(parts) != 4:
         return None
-    parts = parts[2:]
     print(f"[_parse_manual_data] result={parts}")
     try:
         return (
