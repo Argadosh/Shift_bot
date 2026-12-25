@@ -27,6 +27,7 @@ class UserMiddleware(BaseMiddleware):
         data: dict[str, Any],
     ) -> Any:
         if isinstance(event, Message) and event.from_user:
+            print(f"[UserMiddleware] user_id={event.from_user.id} text={event.text!r}")
             u = event.from_user
             # Обновляем/создаём пользователя
             self.groups_repo.upsert_user(

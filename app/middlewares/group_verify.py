@@ -29,10 +29,12 @@ class GroupVerifyMiddleware(BaseMiddleware):
     ) -> Any:
         if not isinstance(event, Message):
             return await handler(event, data)
-
+        
         # Нас интересуют только группы/супергруппы
         if event.chat.type not in ("group", "supergroup"):
             return await handler(event, data)
+
+        print(f"[GroupVerify] chat_id={event.chat.id} text={event.text!r}")
 
         group = self.groups_repo.get_by_chat_id(event.chat.id)
 

@@ -117,11 +117,13 @@ async def cb_shift_acc(
     repo: SQLiteRepository,
     groups_repo: GroupsRepository,
 ) -> None:
+    print(f"[cb_shift_acc] data={cb.data!r}")
     parts = cb.data.split(":")
     kind = parts[1]
     acc_name = parts[2]
 
     st = await state.get_data()
+    print(f"[cb_shift_acc] state={st}")
     await state.clear()
 
     group_id = st["group_id"]
@@ -205,9 +207,11 @@ async def cb_shift_acc(
 
 async def _parse_manual_data(text: str) -> tuple[Decimal, Decimal, Decimal, Decimal] | None:
     parts = text.strip().split()
+    print(f"[_parse_manual_data] input={text!r}")
     if len(parts) != 6:
         return None
     parts = parts[2:]
+    print(f"[_parse_manual_data] result={parts}")
     try:
         return (
             Decimal(parts[0].replace(",", ".")),
@@ -227,6 +231,7 @@ async def manual_start_data(
     repo: SQLiteRepository,
     groups_repo: GroupsRepository,
 ) -> None:
+    print(f"[manual_start_data] text={msg.text!r}")
     data = await _parse_manual_data(msg.text)
     if data is None:
         await msg.answer(
@@ -259,6 +264,7 @@ async def manual_end_data(
     repo: SQLiteRepository,
     groups_repo: GroupsRepository,
 ) -> None:
+    print(f"[manual_end_data] text={msg.text!r}")
     data = await _parse_manual_data(msg.text)
     if data is None:
         await msg.answer(
