@@ -208,7 +208,7 @@ async def cb_shift_acc(
 async def _parse_manual_data(text: str) -> tuple[Decimal, Decimal, Decimal, Decimal] | None:
     parts = text.strip().split()
     print(f"[_parse_manual_data] input={text!r}")
-    if len(parts) != 6:
+    if len(parts) != 4:
         return None
     parts = parts[2:]
     print(f"[_parse_manual_data] result={parts}")
