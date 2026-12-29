@@ -225,6 +225,23 @@ def sa_reports_group_kb(items: list[tuple[int, str]], page: int = 0) -> InlineKe
 
 # ---------------------------------------------------------------- Inline (общие)
 
+def open_shift_kb(shift_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text="❌ Отменить открытие",
+            callback_data=f"cancel_open:{shift_id}",
+        ),
+    ]])
+
+
+def close_shift_kb(shift_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text="❌ Отменить закрытие",
+            callback_data=f"cancel_close:{shift_id}",
+        ),
+    ]])
+
 def cancel_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="❌ Отмена", callback_data="menu:main"),

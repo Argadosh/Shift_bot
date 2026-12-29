@@ -28,7 +28,8 @@ from app.services.shifts import open_shift, close_shift
 from app.services.reports import render_shift_report
 from app.repository import ShiftError
 from app.config import now_msk
-from app.keyboards.menu import account_choice_kb
+from app.keyboards.menu import account_choice_kb, open_shift_kb, close_shift_kb
+from app.models import ShiftStatus
 
 router = Router(name="shift")
 
@@ -173,7 +174,7 @@ async def cb_shift_acc(
         )
         if auto_closed:
             text += f"\n⚠️ Автоматически закрыта смена #{auto_closed.id}."
-        await cb.message.answer(text)
+        await cb.message.answer(text, reply_markup=open_shift_kb(shift.id))
     else:  # close
         try:
             shift = close_shift(
@@ -199,7 +200,7 @@ async def cb_shift_acc(
             repo,
             group.percent,
         )
-        await cb.message.answer(report)
+        await cb.message.answer(report, reply_markup=close_shift_kb(shift.id))
 
     await cb.answer()
 
@@ -286,3 +287,69 @@ async def manual_end_data(
         "Выберите аккаунт для закрытия смены:",
         reply_markup=account_choice_kb("close"),
     )
+
+@router.callback_query(F.data.startswith("cancel_open:"))
+async def cb_cancel_open(
+    cb: CallbackQuery, bot: Bot, repo: SQLiteRepository, groups_repo: GroupsRepository,
+) -> None:
+    shift_id = int(cb.data.split(":")[1])
+    shift = repo.get_shift(shift_id)
+    if shift is None:
+        await cb.answer("Смена не найдена.", show_alert=True)
+        return
+
+    # Только автор
+    if shift.employee_id != cb.from_user.id:
+        await cb.answer()
+        return
+
+    # Только открытую можно отменить
+    if shift.status != ShiftStatus.OPEN:
+        await cb.answer("Нельзя отменить: смена уже закрыта.", show_alert=True)
+        return
+
+    repo.delete_shift(shift_id)
+
+    try:
+        await cb.message.edit_text("❌ Открытие смены отменено.")
+    except Exception:
+        await cb.message.delete()
+
+    await cb.answer("Отменено.")
+
+
+@router.callback_query(F.data.startswith("cancel_close:"))
+async def cb_cancel_close(
+    cb: CallbackQuery, bot: Bot, repo: SQLiteRepository, groups_repo: GroupsRepository,
+) -> None:
+    shift_id = int(cb.data.split(":")[1])
+    shift = repo.get_shift(shift_id)
+    if shift is None:
+        await cb.answer("Смена не найдена.", show_alert=True)
+        return
+
+    # Только автор
+    if shift.employee_id != cb.from_user.id:
+        await cb.answer()
+        return
+
+    if shift.status != ShiftStatus.CLOSED:
+        await cb.answer("Смена не в статусе закрытой.", show_alert=True)
+        return
+
+    shift.end_net = None
+    shift.end_subs_net = None
+    shift.end_refs_net = None
+    shift.end_streams_net = None
+    shift.end_at = None
+    shift.end_screenshot_id = None
+    shift.status = ShiftStatus.OPEN
+
+    repo.update_shift(shift)
+
+    try:
+        await cb.message.edit_text("❌ Закрытие смены отменено. Смена снова открыта.")
+    except Exception:
+        await cb.message.delete()
+
+    await cb.answer("Отменено.")

@@ -126,6 +126,10 @@ class SQLiteRepository:
             shift.id = cur.lastrowid
         return shift
 
+    def delete_shift(self, shift_id: int) -> None:
+        with connect() as conn:
+            conn.execute("DELETE FROM shifts WHERE id = ?", (shift_id,))
+
     def get_shift(self, shift_id: int) -> Shift | None:
         with connect() as conn:
             row = conn.execute(
