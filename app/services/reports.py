@@ -118,7 +118,7 @@ def csv_for_employee(
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Group", "Date", "Account", "Open_time", "Close_time", "Own", "-Dolet", "+Dolet", "Percent" ,"Salary"])
+    writer.writerow(["Group", "Date", "Account", "Open_time", "Close_time", "Own", "Dolet_minus", "Dolet_plus", "Percent" ,"Salary"])
 
     for s in shifts:
         group = groups_repo.get_by_id(s.group_id)
@@ -239,7 +239,7 @@ def csv_for_group(
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["ID_Shift", "Group", "Username", "Date", "Account", "Open_time", "Close_time",
-                    "Open_net", "Close_net", "-Dolet", "+Dolet", "Percent", "Salary"])
+                    "Open_net", "Close_net", "Open_sub", "Close_sub", "Dolet_minus", "Dolet_plus", "Percent", "Salary"])
 
     for s in shifts:
         account = groups_repo.get_account_by_id(s.account_id)
@@ -262,6 +262,8 @@ def csv_for_group(
             s.end_at.strftime("%H:%M") if s.end_at else "NO CLOSE",
             f"{s.start_net:.2f}",
             f"{s.end_net:.2f}" if s.end_net is not None else "0.00",
+            f"{s.start_subs_net:.2f}",
+            f"{s.end_subs_net:.2f}" if s.end_subs_net is not None else "0.00",
             f"{-minus:.2f}" if minus else "0.00",
             f"{plus:.2f}" if plus else "0.00",
             percent,
@@ -284,7 +286,7 @@ def csv_for_all(
     writer = csv.writer(output)
     writer.writerow([
         "ID_Shift", "Group", "Teamlead", "Username", "Date", "Account", "Open_time", "Close_time",
-        "Open_net", "Close_net", "-Dolet", "+Dolet", "Percent", "Salary",
+        "Open_net", "Close_net", "Open_sub", "Close_sub", "Dolet_minus", "Dolet_plus", "Percent", "Salary",
     ])
 
     for group in groups_repo.list_all():

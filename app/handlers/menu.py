@@ -827,11 +827,15 @@ async def fsm_sa_group_percent(
 
     date_00 = date.replace(hour=0, minute=0, second=0, microsecond=0)
 
-    if date_00 <= now_msk():
+    from datetime import timedelta
+
+    effective_from = date_00 - timedelta(minutes=15)
+
+    if effective_from <= now_msk():
         # Прошлое/сегодня — применяем сразу и пересчитываем смены с date_00
         groups_repo.set_percent(group.id, percent)
         groups_repo.clear_next_percent(group.id)
-        count = repo.update_percent_used_for_group(group.id, percent, date_00)
+        count = repo.update_percent_used_for_group(group.id, percent, effective_from)
         await send_inline(
             bot, msg.chat.id, msg.from_user.id,
             f"✅ Процент для «{group.name}» теперь {percent}%. "
